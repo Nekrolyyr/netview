@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FLAG, type MediaInfo } from '../../src/data/types';
-import { filterMedia, rangeBetween, sourceMedia } from '../../src/ui/mediaList';
+import { filterMedia, rangeBetween, reachMultiplier, sourceMedia } from '../../src/ui/mediaList';
 
 const m = (pk: string, owner: string, day: string, extra: Partial<MediaInfo> = {}): MediaInfo => ({
   pk, code: pk.toUpperCase(), ownerIdx: 0, owner, kind: 'post', takenAt: Date.parse(`${day}T12:00:00Z`) / 1000,
@@ -26,6 +26,18 @@ describe('media list', () => {
   it('sorts by date and reach (reach = direct + one hop, largest first)', () => {
     expect(filterMedia(media, none, 'newest').map((x) => x.pk)).toEqual(['b', 'a', 'c']);
     expect(filterMedia(media, none, 'reach').map((x) => x.pk)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('sorts by the reach multiplier (total reach per direct reach); without direct reach last', () => {
+    const x = [
+      m('p', 'o', '2025-10-01', { directCount: 10, hopCount: 10 }),    // ×2
+      m('q', 'o', '2025-10-01', { directCount: 1, hopCount: 30 }),     // ×31
+      m('r', 'o', '2025-10-01', { directCount: 0, hopCount: 99 }),     // no multiplier
+      m('s', 'o', '2025-10-01', { directCount: 5, hopCount: 0 }),      // ×1
+    ];
+    expect(reachMultiplier(x[1])).toBe(31);
+    expect(reachMultiplier(x[2])).toBeNull();
+    expect(filterMedia(x, none, 'multiplier').map((y) => y.pk)).toEqual(['q', 'p', 's', 'r']);
   });
 
   it('keeps the media with at least one source account among the authors', () => {

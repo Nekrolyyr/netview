@@ -2,7 +2,12 @@
 
 import { FLAG, type MediaInfo } from '../data/types';
 
-export type MediaSort = 'reach' | 'newest' | 'oldest' | 'sentiment' | 'comments';
+export type MediaSort = 'reach' | 'multiplier' | 'newest' | 'oldest' | 'sentiment' | 'comments';
+
+/** Total reach per direct reach: 1 + one-hop / direct. null without direct reach. */
+export function reachMultiplier(m: MediaInfo): number | null {
+  return m.directCount > 0 ? (m.directCount + m.hopCount) / m.directCount : null;
+}
 
 export interface MediaFilter {
   text: string;
@@ -30,6 +35,8 @@ export function filterMedia(media: MediaInfo[], f: MediaFilter, sort: MediaSort)
   });
   const key: Record<MediaSort, (m: MediaInfo) => number> = {
     reach: (m) => -(m.directCount + m.hopCount),
+    // without direct reach the multiplier is undefined: last
+    multiplier: (m) => -(reachMultiplier(m) ?? -1),
     newest: (m) => -(m.takenAt ?? 0),
     oldest: (m) => m.takenAt ?? Infinity,
     sentiment: (m) => -(m.meanSentiment ?? -99),

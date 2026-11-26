@@ -88,7 +88,7 @@
   }
 
   .app.has-bundle {
-    grid-template-columns: 360px minmax(0, 1fr) 340px;
+    grid-template-columns: 324px minmax(0, 1fr) 306px;
     grid-template-rows: 52px minmax(0, 1fr) auto;
     grid-template-areas:
       'top top top'
@@ -145,7 +145,7 @@
       position: absolute;
       top: 52px;
       bottom: 0;
-      width: min(340px, 88vw);
+      width: min(306px, 88vw);
       z-index: 20;
       display: none;
       box-shadow: 0 10px 40px rgb(0 0 0 / 0.5);

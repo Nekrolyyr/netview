@@ -3,8 +3,8 @@
   import { get } from 'svelte/store';
 
   import { countActive, effectiveTimes } from '../filters/time';
-  import { DAY, defaultWindow, followWindow, panWindow, zoomWindow } from '../filters/timeline';
-  import { bundle, playing, playSpeed, reach, seekerTime, timeView } from '../state/store';
+  import { DAY, followWindow, panWindow, zoomWindow } from '../filters/timeline';
+  import { bundle, fitTimeView, playing, playSpeed, reach, seekerTime, timeView } from '../state/store';
   import { compact, formatRel } from './format';
 
   /** playback: the visible part of the timeline in this many seconds at 1× */
@@ -13,7 +13,7 @@
   let canvas: HTMLCanvasElement;
   let track: HTMLDivElement;
   let width = $state(600);
-  let height = $state(56);
+  let height = $state(44);
   let hoverT = $state<number | null>(null);
   let dragging = false;
 
@@ -124,7 +124,7 @@
   }
 
   function resetZoom() {
-    timeView.set(defaultWindow(bounds));
+    fitTimeView();
   }
 
   /** Wheel: zooms around the pointer; shift or a horizontal wheel pans. */
@@ -209,31 +209,35 @@
 
 <div class="seeker">
   <div class="controls">
-    <button class="btn play" aria-label={$playing ? 'Pause' : 'Play'} title="Play / pause (Space)"
-      onclick={() => playing.update((p) => !p)}>{$playing ? '❚❚' : '▶'}</button>
-    <button class="btn ghost small" title="Start" onclick={() => seek(meta.t_min)}>⏮</button>
-    <button class="btn ghost small" title="One day back" onclick={() => seek($seekerTime - DAY)}>‹</button>
-    <button class="btn ghost small" title="One day forward" onclick={() => seek($seekerTime + DAY)}>›</button>
-    <button class="btn ghost small" title="End: everything active" onclick={() => seek(meta.t_max)}>⏭</button>
-    <select class="input speed" bind:value={$playSpeed} aria-label="Speed" title="Playback speed; the visible part of the timeline takes 40 s at 1×">
-      <option value={0.25}>0.25×</option>
-      <option value={0.5}>0.5×</option>
-      <option value={1}>1×</option>
-      <option value={2}>2×</option>
-      <option value={4}>4×</option>
-    </select>
+    <div class="transport">
+      <button class="btn play" aria-label={$playing ? 'Pause' : 'Play'} title="Play / pause (Space)"
+        onclick={() => playing.update((p) => !p)}>{$playing ? '❚❚' : '▶'}</button>
+      <button class="btn ghost small" title="Start" onclick={() => seek(meta.t_min)}>⏮</button>
+      <button class="btn ghost small" title="One day back" onclick={() => seek($seekerTime - DAY)}>‹</button>
+      <button class="btn ghost small" title="One day forward" onclick={() => seek($seekerTime + DAY)}>›</button>
+      <button class="btn ghost small" title="End: everything active" onclick={() => seek(meta.t_max)}>⏭</button>
+      <select class="input speed" bind:value={$playSpeed} aria-label="Speed" title="Playback speed; the visible part of the timeline takes 40 s at 1×">
+        <option value={0.25}>0.25×</option>
+        <option value={0.5}>0.5×</option>
+        <option value={1}>1×</option>
+        <option value={2}>2×</option>
+        <option value={4}>4×</option>
+      </select>
+    </div>
+    <div class="tools">
+      <span class="zoom" role="group" aria-label="Zoom">
+        <button class="btn ghost small" title="Zoom out (−, or the wheel)" onclick={() => zoom(1.25)}>−</button>
+        <span class="faint num span">{Math.round(span / DAY)} d</span>
+        <button class="btn ghost small" title="Zoom in (+, or the wheel)" onclick={() => zoom(0.8)}>+</button>
+        <button class="btn ghost small" title="Fit: the middle 70 % of the {$reach ? 'reached' : 'active'} connections (0)" onclick={resetZoom}>⤢</button>
+      </span>
+      <span class="legend faint"><i class="sw a"></i>{$reach ? 'direct' : 'exact'} <i class="sw b"></i>{$reach ? 'one hop' : 'one hop derived'}</span>
+    </div>
   </div>
   <div class="main">
     <div class="labels">
       <span class="date num" data-testid="seeker-date">{formatRel(meta.t0, $seekerTime, true)}</span>
       <span class="faint num">{compact(activeCount)} of {compact(meta.node_count)} nodes {$reach ? 'reached' : 'active'}</span>
-      <span class="legend faint"><i class="sw a"></i>{$reach ? 'direct' : 'exact'} <i class="sw b"></i>{$reach ? 'one hop' : 'one hop derived'}</span>
-      <span class="zoom" role="group" aria-label="Zoom">
-        <button class="btn ghost small" title="Zoom out (−, or the wheel)" onclick={() => zoom(1.25)}>−</button>
-        <span class="faint num span">{Math.round(span / DAY)} d</span>
-        <button class="btn ghost small" title="Zoom in (+, or the wheel)" onclick={() => zoom(0.8)}>+</button>
-        <button class="btn ghost small" title="Default view: mid August to the end of September 2025 (0)" onclick={resetZoom}>⤢</button>
-      </span>
     </div>
     <div
       class="track"
@@ -276,8 +280,22 @@
 
   .controls {
     display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    flex: none;
+  }
+
+  .transport,
+  .tools {
+    display: flex;
     align-items: center;
     gap: 2px;
+  }
+
+  .tools {
+    gap: 12px;
+    font-size: 11px;
   }
 
   .play {
@@ -314,10 +332,10 @@
   }
 
   .legend {
-    margin-left: auto;
     display: flex;
     align-items: center;
     gap: 4px;
+    white-space: nowrap;
   }
 
   .zoom {
@@ -349,7 +367,7 @@
 
   .track {
     position: relative;
-    height: 56px;
+    height: 44px;
     cursor: ew-resize;
     touch-action: none;
     border-radius: 4px;

@@ -27,6 +27,18 @@ export function defaultWindow(bounds: TimeBounds): TimeWindow {
   return clampWindow({ start, end }, bounds);
 }
 
+/**
+ * The window that holds ``share`` of the given times (seconds since t0): it leaves out the same share of the
+ * earliest and the latest ones. Times that are not finite (never active) do not count.
+ */
+export function shareWindow(times: ArrayLike<number>, bounds: TimeBounds, share = 0.7): TimeWindow {
+  const finite = Float64Array.from(times).filter((t) => Number.isFinite(t)).sort();
+  if (finite.length < 2) return defaultWindow(bounds);
+  const tail = (1 - share) / 2;
+  const at = (q: number) => finite[Math.min(finite.length - 1, Math.floor(q * (finite.length - 1)))];
+  return clampWindow({ start: at(tail), end: at(1 - tail) }, bounds);
+}
+
 /** Shift the window into the bounds, and keep its span within the limits. */
 export function clampWindow(w: TimeWindow, bounds: TimeBounds): TimeWindow {
   const full = bounds.t_max - bounds.t_min;

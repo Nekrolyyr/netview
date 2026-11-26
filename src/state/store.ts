@@ -6,7 +6,7 @@ import { BundleClient } from '../data/client';
 import { Graph } from '../data/graph';
 import type { BundleData, ReachResult } from '../data/types';
 import type { ViewMode } from '../filters/visibility';
-import { defaultWindow, type TimeWindow } from '../filters/timeline';
+import { shareWindow, type TimeWindow } from '../filters/timeline';
 import { DEFAULT_SCENE_SETTINGS, type HoverInfo, type SceneSettings } from '../render/NetworkScene';
 
 export const client = new BundleClient();
@@ -104,9 +104,9 @@ async function openBundle(name: string, message: string, read: () => Promise<Arr
     hovered.set(null);
     playing.set(false);
     seekerTime.set(data.meta.t_max);
-    timeView.set(defaultWindow(data.meta));
     bundle.set(data);
     graph.set(new Graph(data));
+    fitTimeView();
     fileName.set(name);
   } catch (err) {
     loadError.set((err as Error).message);
@@ -126,6 +126,15 @@ selectedMedia.subscribe(async (media) => {
   const result = await client.reach([...media]);
   if (id === reachRequest) reach.set(result);
 });
+
+/** Zoom the timeline to the middle 70 % of the connections: of the media selection's reach, or of all without one. */
+export function fitTimeView(): void {
+  const b = get(bundle);
+  if (!b) return;
+  const r = get(reach);
+  timeView.set(shareWindow(r ? r.time : b.arrays.t_act, b.meta));
+}
+reach.subscribe(() => fitTimeView());
 
 export function toggleMedia(pk: string, on?: boolean): void {
   selectedMedia.update((s) => {

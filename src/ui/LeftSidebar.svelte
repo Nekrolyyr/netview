@@ -2,7 +2,7 @@
   import { FLAG, type MediaInfo } from '../data/types';
   import { bundle, graph, selectedMedia, setMediaSelection, toggleMedia, viewedMedia } from '../state/store';
   import { compact, formatDate, sentimentColour, signed } from './format';
-  import { filterMedia, rangeBetween, sourceMedia, type MediaSort } from './mediaList';
+  import { filterMedia, rangeBetween, reachMultiplier, sourceMedia, type MediaSort } from './mediaList';
   import Thumb from './Thumb.svelte';
 
   /** one row: the thumbnail is the preview, so a row is tall */
@@ -62,6 +62,7 @@
       </select>
       <select class="input" bind:value={sort} aria-label="Sort">
         <option value="reach">Reach</option>
+        <option value="multiplier">Reach multiplier</option>
         <option value="newest">Newest</option>
         <option value="oldest">Oldest</option>
         <option value="comments">Comments</option>
@@ -74,7 +75,7 @@
     </div>
     <p class="key faint">
       Reach: <i class="sw direct"></i>reached directly <i class="sw hop"></i>one hop.
-      Bar length compares the media with the most reach.
+      Bar length compares the media with the most reach; ×n is the total reach per direct reach.
     </p>
   </div>
 
@@ -85,6 +86,7 @@
         {@const direct = m.directCount}
         {@const hop = m.hopCount}
         {@const total = direct + hop}
+        {@const mult = reachMultiplier(m)}
         <div
           class="item"
           class:selected={$selectedMedia.has(m.pk)}
@@ -95,8 +97,6 @@
           onclick={(e) => onRowClick(e, m)}
           onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleMedia(m.pk))}
         >
-          <input type="checkbox" checked={$selectedMedia.has(m.pk)} aria-label="Select"
-            onclick={(e) => { e.stopPropagation(); toggleMedia(m.pk); anchor = m.pk; }} />
           {#if m.files.length}
             <button class="open" title="View the post{m.files.length > 1 ? ` (${m.files.length} items)` : ''}"
               onclick={(e) => { e.stopPropagation(); viewedMedia.set(m.pk); }}>
@@ -118,7 +118,8 @@
                 <i class="direct" style="width: {(direct / Math.max(1, total)) * 100}%"></i>
                 <i class="hop" style="width: {(hop / Math.max(1, total)) * 100}%"></i>
               </div>
-              <span class="num">{compact(direct)} <span class="faint">direct ·</span> {compact(hop)} <span class="faint">one hop</span></span>
+              <span class="num"><b class="mult" title="Reach multiplier: total reach per direct reach">{mult === null ? '–' : `×${mult.toFixed(1)}`}</b>
+                {compact(direct)} <span class="faint">direct ·</span> {compact(hop)} <span class="faint">one hop</span></span>
             </div>
             {#if m.meanSentiment != null}
               <div class="sent" title="Mean comment sentiment {signed(m.meanSentiment)} ({m.nRated} rated)">
@@ -206,10 +207,10 @@
     box-shadow: inset 3px 0 0 var(--accent);
   }
 
-  .item input {
-    accent-color: var(--accent);
-    align-self: flex-start;
-    margin-top: 4px;
+.mult {
+    color: var(--text);
+    font-weight: 650;
+    margin-right: 4px;
   }
 
   .info {
