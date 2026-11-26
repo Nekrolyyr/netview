@@ -13,7 +13,7 @@ await page.getByTestId('bundle-input').setInputFiles(bundle);
 await page.getByTestId('viewport').waitFor();
 await page.waitForTimeout(2500);
 await page.screenshot({ path: `${outDir}/1-network.png` });
-for (const [key, name] of [['2', 'community'], ['3', 'influencer'], ['4', 'sentiment'], ['5', 'radial'], ['6', 'ring'], ['7', 'sphere']]) {
+for (const [key, name] of [['2', 'radial'], ['3', 'sentiment'], ['4', 'sphere']]) {
   await page.keyboard.press(key);
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${outDir}/${key}-${name}.png` });

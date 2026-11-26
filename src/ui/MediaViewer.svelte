@@ -1,10 +1,19 @@
 <script lang="ts">
-  import { bundle, selectedMedia, setMediaSelection, viewedMedia } from '../state/store';
+  import { FLAG } from '../data/types';
+  import { bundle, graph, selectedMedia, setMediaSelection, viewedMedia } from '../state/store';
   import { compact, formatDate, sentimentColour, signed } from './format';
   import { mediaUrl } from './mediaFiles';
 
   const medium = $derived($bundle?.media.find((m) => m.pk === $viewedMedia) ?? null);
   const files = $derived(medium?.files ?? []);
+  /** every author, the source accounts first */
+  const authors = $derived.by(() => {
+    const g = $graph;
+    if (!g || !medium) return [];
+    return medium.authors
+      .map((i) => ({ name: g.name(i), source: (g.arrays.flags[i] & FLAG.whitelist) !== 0 }))
+      .sort((a, b) => Number(b.source) - Number(a.source));
+  });
   let index = $state(0);
   let failed = $state(false);
   let video = $state<HTMLVideoElement | null>(null);
@@ -84,9 +93,14 @@
       </div>
       <aside class="info">
         <div class="head">
-          <h2>@{medium.owner ?? '?'}</h2>
+          <h2>{authors.length > 1 ? 'Authors' : `@${medium.owner ?? '?'}`}</h2>
           <button class="btn ghost small" title="Close (Esc)" onclick={close}>✕</button>
         </div>
+        {#if authors.length > 1}
+          <ul class="authors">
+            {#each authors as a (a.name)}<li class:source={a.source}>@{a.name}</li>{/each}
+          </ul>
+        {/if}
         <div class="faint num">
           {formatDate(medium.takenAt, true)}{files.length > 1 ? ` · ${index + 1}/${files.length}` : ''}
         </div>
@@ -126,8 +140,11 @@
   .viewer {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;
-    width: min(1200px, 100%);
-    height: min(820px, 100%);
+    /* one row as tall as the viewer: the stage (and a video in it) gets the height of the screen */
+    grid-template-rows: minmax(0, 1fr);
+    width: min(1400px, 100%);
+    /* the screen in height, less the backdrop's padding */
+    height: calc(100vh - 48px);
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: var(--radius);
@@ -136,18 +153,36 @@
 
   .stage {
     position: relative;
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     min-width: 0;
     min-height: 0;
     background: #000;
   }
 
-  .stage img,
-  .stage video {
+  .stage img {
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
+  }
+
+  /* a video fills the height of the screen; its width follows the picture (letterboxed in black) */
+  .stage video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .authors {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 13px;
+  }
+
+  .authors .source {
+    color: #ff8a8a;
   }
 
   .stage p {

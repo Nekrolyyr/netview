@@ -13,6 +13,7 @@ import initSqlJs, { type Database, type SqlValue } from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 
 import { decodeArray, decodeMeta, mergeReach, parseJsonList, type DType } from './decode';
+import { communityNames } from './naming';
 import {
   ARRAY_NAMES, SCHEMA_VERSION, type Arrays, type BundleData, type CommunityInfo, type MediaFile, type MediaInfo,
   type ReachResult,
@@ -92,6 +93,11 @@ async function open(buffer: ArrayBuffer): Promise<{ data: BundleData; transfer: 
     topUsers: parseJsonList(r.top_users),
     topFeatures: parseJsonList(r.top_features),
   }));
+  // a community is named after the words its members use in their biographies (plain number if too few)
+  const names = communityNames(rows(
+    "SELECT idx, biography FROM nodes WHERE biography IS NOT NULL AND biography <> ''",
+  ).map((r) => ({ community: arrays.community[Number(r.idx)], bio: String(r.biography) })), communities.length);
+  for (const c of communities) if (!c.isSource) c.label = names[c.id] ?? `Community ${c.id + 1}`;
   const sentiment = rows('SELECT src, dst, mean, n, std FROM community_sentiment').map((r) => ({
     src: Number(r.src), dst: Number(r.dst), mean: Number(r.mean), n: Number(r.n), std: Number(r.std),
   }));
@@ -107,6 +113,14 @@ async function open(buffer: ArrayBuffer): Promise<{ data: BundleData; transfer: 
         position: Number(r.position), kind: r.kind === 'video' ? 'video' : 'image', file: String(r.file),
         audio: (r.audio as string | null) ?? null,
       });
+    }
+  }
+  // co-authors: only when the export has them (media_authors: media_pk, user_idx); the owner is always an author
+  const coauthors = new Map<string, number[]>();
+  if (hasTable('media_authors')) {
+    for (const r of rows('SELECT media_pk, user_idx FROM media_authors')) {
+      const pk = String(r.media_pk);
+      coauthors.set(pk, [...(coauthors.get(pk) ?? []), Number(r.user_idx)]);
     }
   }
   const media: MediaInfo[] = rows(`
@@ -130,6 +144,7 @@ async function open(buffer: ArrayBuffer): Promise<{ data: BundleData; transfer: 
     hopCount: Number(r.hop_count ?? 0),
     absorbedReached: Number(r.absorbed_reached ?? 0),
     hasThumbnail: Boolean(r.has_thumb),
+    authors: authorsOf(r.owner_idx == null ? null : Number(r.owner_idx), coauthors.get(String(r.media_pk))),
     files: files.get(String(r.media_pk)) ?? [],
   }));
   const timeline = rows('SELECT day, exact, derived FROM timeline ORDER BY day').map((r) => ({
@@ -138,6 +153,11 @@ async function open(buffer: ArrayBuffer): Promise<{ data: BundleData; transfer: 
   for (const c of communities) transfer.push(c.splats.buffer);
   const key = `${meta.built_at}|${meta.node_count}|${meta.edge_count}`;
   return { data: { meta, arrays, usernames, communities, sentiment, overlap, media, timeline, key }, transfer };
+}
+
+/** Node indices of the authors of a medium, the owner first, each once. */
+function authorsOf(owner: number | null, coauthors: number[] = []): number[] {
+  return [...new Set(owner == null ? coauthors : [owner, ...coauthors])];
 }
 
 function reachOf(pk: string) {

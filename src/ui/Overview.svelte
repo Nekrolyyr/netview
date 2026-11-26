@@ -28,16 +28,16 @@
   <p class="muted intro">Click a node or a community cloud for details. Drag to rotate, scroll to zoom,
     right-drag to pan.</p>
   <dl class="facts">
-    <dt>Visible nodes</dt><dd class="num">{compact(m.node_count)}</dd>
-    <dt>Absorbed accounts</dt><dd class="num">{compact(m.absorbed_total)}</dd>
-    <dt>Links</dt><dd class="num">{compact(m.edge_count)}</dd>
-    <dt>Source accounts</dt><dd class="num">{stats.whitelist}</dd>
-    <dt>Influencers</dt><dd class="num">{stats.influencer}</dd>
-    <dt>Not in a community</dt><dd class="num">{compact(stats.unclustered)}</dd>
-    <dt>Time range</dt><dd class="num">{formatRel(m.t0, m.t_min)} – {formatRel(m.t0, m.t_max)}</dd>
-    <dt>Activation</dt><dd class="num">{compact(stats.kinds[T_KIND.exact])} exact · {compact(stats.kinds[T_KIND.derived])} one hop ·
-      {compact(stats.kinds[T_KIND.none])} none</dd>
-    <dt>Exported</dt><dd class="num">{formatDate(Date.parse(m.built_at) / 1000)}{m.pseudonymized ? ' · pseudonymized' : m.anonymized_below != null ? ` · accounts < ${compact(m.anonymized_below)} followers anonymised` : ''}</dd>
+    <div class="fact"><dt>Visible nodes</dt><dd class="num">{compact(m.node_count)}</dd></div>
+    <div class="fact"><dt>Absorbed accounts</dt><dd class="num">{compact(m.absorbed_total)}</dd></div>
+    <div class="fact"><dt>Links</dt><dd class="num">{compact(m.edge_count)}</dd></div>
+    <div class="fact"><dt>Source accounts</dt><dd class="num">{stats.whitelist}</dd></div>
+    <div class="fact"><dt>Influencers</dt><dd class="num">{stats.influencer}</dd></div>
+    <div class="fact"><dt>Not in a community</dt><dd class="num">{compact(stats.unclustered)}</dd></div>
+    <div class="fact wide"><dt>Time range</dt><dd class="num">{formatRel(m.t0, m.t_min)} – {formatRel(m.t0, m.t_max)}</dd></div>
+    <div class="fact wide"><dt>Activation</dt><dd class="num">{compact(stats.kinds[T_KIND.exact])} exact · {compact(stats.kinds[T_KIND.derived])} one hop ·
+      {compact(stats.kinds[T_KIND.none])} none</dd></div>
+    <div class="fact wide"><dt>Exported</dt><dd class="num">{formatDate(Date.parse(m.built_at) / 1000)}{m.pseudonymized ? ' · pseudonymized' : m.anonymized_below != null ? ` · accounts < ${compact(m.anonymized_below)} followers anonymised` : ''}</dd></div>
   </dl>
 
   <h3 class="section-title">Communities</h3>
@@ -66,21 +66,35 @@
     font-size: 12px;
   }
 
+  /* two columns of label and value; the long ones take the full width */
   .facts {
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 3px 12px;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 14px;
     margin: 0 0 16px;
     font-size: 12px;
   }
 
+  .fact {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .fact.wide {
+    grid-column: 1 / -1;
+  }
+
   dt {
     color: var(--muted);
+    white-space: nowrap;
   }
 
   dd {
     margin: 0;
     text-align: right;
+    min-width: 0;
   }
 
   .communities {

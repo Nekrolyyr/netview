@@ -2,9 +2,10 @@
   import { client } from '../state/store';
   import { mediaUrl } from './mediaFiles';
 
-  /** ``image``: a downloaded image file, used when the bundle has no thumbnail. */
-  let { pk, has, kind, image = null }: { pk: string; has: boolean; kind: string | null; image?: string | null } =
-    $props();
+  /** ``image``: a downloaded image file, used when the bundle has no thumbnail. ``size``: pixels, square. */
+  let { pk, has, kind, image = null, size = 44 }: {
+    pk: string; has: boolean; kind: string | null; image?: string | null; size?: number;
+  } = $props();
   let url = $state<string | null>(null);
 
   $effect(() => {
@@ -23,7 +24,7 @@
   });
 </script>
 
-<div class="thumb">
+<div class="thumb" style="width: {size}px; height: {size}px; font-size: {Math.round(size / 3)}px">
   {#if url}
     <img src={url} alt="" loading="lazy" onerror={() => (url = null)} />
   {:else}
@@ -33,8 +34,6 @@
 
 <style>
   .thumb {
-    width: 44px;
-    height: 44px;
     border-radius: 6px;
     overflow: hidden;
     background: var(--panel-3);
@@ -51,6 +50,5 @@
 
   .kind {
     color: var(--faint);
-    font-size: 16px;
   }
 </style>

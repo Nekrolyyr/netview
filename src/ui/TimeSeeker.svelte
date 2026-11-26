@@ -3,10 +3,11 @@
   import { get } from 'svelte/store';
 
   import { countActive, effectiveTimes } from '../filters/time';
-  import { bundle, playing, playSpeed, reach, seekerTime } from '../state/store';
+  import { DAY, defaultWindow, followWindow, panWindow, zoomWindow } from '../filters/timeline';
+  import { bundle, playing, playSpeed, reach, seekerTime, timeView } from '../state/store';
   import { compact, formatRel } from './format';
 
-  const DAY = 86400;
+  /** playback: the visible part of the timeline in this many seconds at 1× */
   const PLAY_SECONDS = 40;
 
   let canvas: HTMLCanvasElement;
@@ -17,11 +18,12 @@
   let dragging = false;
 
   const meta = $derived($bundle!.meta);
-  const span = $derived(Math.max(1, meta.t_max - meta.t_min));
+  const bounds = $derived({ t0: meta.t0, t_min: meta.t_min, t_max: meta.t_max });
+  const span = $derived(Math.max(1, $timeView.end - $timeView.start));
 
-  /** Bars per day: (exact, derived) – or the reach of the media selection. */
+  /** Bars per day: (exact, derived) – or the reach of the media selection, over the whole timeline. */
   const bars = $derived.by(() => {
-    const days = Math.ceil(span / DAY) + 1;
+    const days = Math.ceil((meta.t_max - meta.t_min) / DAY) + 1;
     const exact = new Float64Array(days);
     const derived = new Float64Array(days);
     const r = $reach;
@@ -41,20 +43,20 @@
         }
       }
     }
-    let max = 1;
-    for (let d = 0; d < days; d++) max = Math.max(max, exact[d] + derived[d]);
-    return { days, exact, derived, max };
+    return { days, exact, derived };
   });
 
   const tEff = $derived($bundle ? effectiveTimes($bundle.arrays.t_act, meta.t_max, $reach) : new Float32Array(0));
   const activeCount = $derived(countActive(tEff, $seekerTime));
 
+  /** CSS pixel of a time on the track (the window is what the track shows). */
   function x(t: number) {
-    return ((t - meta.t_min) / span) * width;
+    return ((t - $timeView.start) / span) * width;
   }
 
   function tAt(px: number) {
-    return Math.min(meta.t_max, Math.max(meta.t_min, meta.t_min + (px / width) * span));
+    const t = $timeView.start + (px / width) * span;
+    return Math.min($timeView.end, Math.max($timeView.start, t));
   }
 
   $effect(() => {
@@ -65,25 +67,33 @@
     const ctx = canvas.getContext('2d')!;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const { days, exact, derived, max } = bars;
-    const bw = Math.max(1, width / days);
-    const cut = x($seekerTime);
-    // sqrt scale: a few busy days should not flatten everything else
+    const { days, exact, derived } = bars;
+    const dayPx = (DAY / span) * width;
+    const first = Math.max(0, Math.floor((($timeView.start - meta.t_min) / DAY)));
+    const last = Math.min(days - 1, Math.ceil((($timeView.end - meta.t_min) / DAY)));
+    // the busiest visible day sets the scale; sqrt, so a few busy days do not flatten the others
+    let max = 1;
+    for (let d = first; d <= last; d++) max = Math.max(max, exact[d] + derived[d]);
     const scale = (v: number) => (Math.sqrt(v) / Math.sqrt(max)) * (height - 4);
-    for (let d = 0; d < days; d++) {
-      const bx = (d / days) * width;
+    const cut = x($seekerTime);
+    const inside = Math.min(width, Math.max(0, cut));
+    for (let d = first; d <= last; d++) {
+      const bx = x(meta.t_min + d * DAY);
+      const bw = Math.max(1, dayPx - 0.5);
       const he = scale(exact[d] + derived[d]);
       const hx = scale(exact[d]);
-      const past = bx + bw / 2 <= cut;
+      const past = bx + dayPx / 2 <= cut;
       ctx.fillStyle = past ? '#6b5a99' : '#3a3150';
-      ctx.fillRect(bx, height - he, Math.max(1, bw - 0.5), he - hx);
+      ctx.fillRect(bx, height - he, bw, he - hx);
       ctx.fillStyle = past ? '#c9b8ff' : '#5a4d78';
-      ctx.fillRect(bx, height - hx, Math.max(1, bw - 0.5), hx);
+      ctx.fillRect(bx, height - hx, bw, hx);
     }
     ctx.fillStyle = 'rgba(13,10,19,0.35)';
-    ctx.fillRect(cut, 0, width - cut, height);
-    ctx.fillStyle = '#ece8f3';
-    ctx.fillRect(Math.round(cut) - 1, 0, 2, height);
+    ctx.fillRect(inside, 0, width - inside, height);
+    // the seeker: a line, or a dim line at the edge while it is outside the zoomed part
+    const onTrack = cut >= 0 && cut <= width;
+    ctx.fillStyle = onTrack ? '#ece8f3' : 'rgba(236,232,243,0.4)';
+    ctx.fillRect(Math.round(inside) - 1, 0, 2, height);
     if (hoverT !== null) {
       ctx.fillStyle = 'rgba(236,232,243,0.35)';
       ctx.fillRect(Math.round(x(hoverT)), 0, 1, height);
@@ -108,12 +118,54 @@
     if (dragging) seekFromEvent(e);
   }
 
+  // ------------------------------------------------------------ zoom and pan
+  function zoom(factor: number, anchor = ($timeView.start + $timeView.end) / 2) {
+    timeView.update((w) => zoomWindow(w, bounds, factor, anchor));
+  }
+
+  function resetZoom() {
+    timeView.set(defaultWindow(bounds));
+  }
+
+  /** Wheel: zooms around the pointer; shift or a horizontal wheel pans. */
+  function onWheel(e: WheelEvent) {
+    e.preventDefault();
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      const delta = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+      timeView.update((w) => panWindow(w, bounds, (delta / width) * (w.end - w.start)));
+    } else {
+      const rect = track.getBoundingClientRect();
+      zoom(Math.exp(e.deltaY * 0.0015), tAt(e.clientX - rect.left));
+    }
+  }
+
+  /** Move the seeker and bring it into the zoomed part (steps and keys; a click on the track stays inside). */
+  function seek(t: number) {
+    seekerTime.set(Math.min(meta.t_max, Math.max(meta.t_min, t)));
+    reveal();
+  }
+
+  function reveal() {
+    timeView.update((w) => followWindow(w, bounds, get(seekerTime)));
+  }
+
+  $effect(() => {
+    if (!track) return;
+    const listener = (e: WheelEvent) => onWheel(e);
+    // not passive: the wheel zooms the track, not the page
+    track.addEventListener('wheel', listener, { passive: false });
+    return () => track.removeEventListener('wheel', listener);
+  });
+
   function onKey(e: KeyboardEvent) {
     const step = e.shiftKey ? 7 * DAY : DAY;
-    if (e.key === 'ArrowLeft') seekerTime.update((t) => Math.max(meta.t_min, t - step));
-    else if (e.key === 'ArrowRight') seekerTime.update((t) => Math.min(meta.t_max, t + step));
-    else if (e.key === 'Home') seekerTime.set(meta.t_min);
-    else if (e.key === 'End') seekerTime.set(meta.t_max);
+    if (e.key === 'ArrowLeft') seek($seekerTime - step);
+    else if (e.key === 'ArrowRight') seek($seekerTime + step);
+    else if (e.key === 'Home') seek(meta.t_min);
+    else if (e.key === 'End') seek(meta.t_max);
+    else if (e.key === '+' || e.key === '=') zoom(0.8);
+    else if (e.key === '-') zoom(1.25);
+    else if (e.key === '0') resetZoom();
     else return;
     e.preventDefault();
   }
@@ -124,15 +176,19 @@
   function tick(now: number) {
     const dt = last ? (now - last) / 1000 : 0;
     last = now;
+    // the speed follows the zoom: a narrow view plays slowly, the whole timeline quickly
+    const w = get(timeView);
+    const rate = ((w.end - w.start) / PLAY_SECONDS) * get(playSpeed);
     let done = false;
     seekerTime.update((t) => {
-      const next = t + (span / PLAY_SECONDS) * get(playSpeed) * dt;
+      const next = t + rate * dt;
       if (next >= meta.t_max) {
         done = true;
         return meta.t_max;
       }
       return next;
     });
+    reveal();
     if (done) playing.set(false);
     else raf = requestAnimationFrame(tick);
   }
@@ -141,6 +197,7 @@
     if ($playing) {
       // read without subscribing: the effect must only restart when play is toggled
       if (get(seekerTime) >= meta.t_max) seekerTime.set(meta.t_min);
+      reveal();
       last = 0;
       raf = requestAnimationFrame(tick);
     }
@@ -154,11 +211,11 @@
   <div class="controls">
     <button class="btn play" aria-label={$playing ? 'Pause' : 'Play'} title="Play / pause (Space)"
       onclick={() => playing.update((p) => !p)}>{$playing ? '❚❚' : '▶'}</button>
-    <button class="btn ghost small" title="Start" onclick={() => seekerTime.set(meta.t_min)}>⏮</button>
-    <button class="btn ghost small" title="One day back" onclick={() => seekerTime.update((t) => Math.max(meta.t_min, t - DAY))}>‹</button>
-    <button class="btn ghost small" title="One day forward" onclick={() => seekerTime.update((t) => Math.min(meta.t_max, t + DAY))}>›</button>
-    <button class="btn ghost small" title="End: everything active" onclick={() => seekerTime.set(meta.t_max)}>⏭</button>
-    <select class="input speed" bind:value={$playSpeed} aria-label="Speed">
+    <button class="btn ghost small" title="Start" onclick={() => seek(meta.t_min)}>⏮</button>
+    <button class="btn ghost small" title="One day back" onclick={() => seek($seekerTime - DAY)}>‹</button>
+    <button class="btn ghost small" title="One day forward" onclick={() => seek($seekerTime + DAY)}>›</button>
+    <button class="btn ghost small" title="End: everything active" onclick={() => seek(meta.t_max)}>⏭</button>
+    <select class="input speed" bind:value={$playSpeed} aria-label="Speed" title="Playback speed; the visible part of the timeline takes 40 s at 1×">
       <option value={0.25}>0.25×</option>
       <option value={0.5}>0.5×</option>
       <option value={1}>1×</option>
@@ -171,6 +228,12 @@
       <span class="date num" data-testid="seeker-date">{formatRel(meta.t0, $seekerTime, true)}</span>
       <span class="faint num">{compact(activeCount)} of {compact(meta.node_count)} nodes {$reach ? 'reached' : 'active'}</span>
       <span class="legend faint"><i class="sw a"></i>{$reach ? 'direct' : 'exact'} <i class="sw b"></i>{$reach ? 'one hop' : 'one hop derived'}</span>
+      <span class="zoom" role="group" aria-label="Zoom">
+        <button class="btn ghost small" title="Zoom out (−, or the wheel)" onclick={() => zoom(1.25)}>−</button>
+        <span class="faint num span">{Math.round(span / DAY)} d</span>
+        <button class="btn ghost small" title="Zoom in (+, or the wheel)" onclick={() => zoom(0.8)}>+</button>
+        <button class="btn ghost small" title="Default view: mid August to the end of September 2025 (0)" onclick={resetZoom}>⤢</button>
+      </span>
     </div>
     <div
       class="track"
@@ -196,9 +259,9 @@
       {/if}
     </div>
     <div class="axis faint num">
-      <span>{formatRel(meta.t0, meta.t_min)}</span>
-      <span>{formatRel(meta.t0, meta.t_min + span / 2)}</span>
-      <span>{formatRel(meta.t0, meta.t_max)}</span>
+      <span>{formatRel(meta.t0, $timeView.start)}</span>
+      <span>{formatRel(meta.t0, $timeView.start + span / 2)}</span>
+      <span>{formatRel(meta.t0, $timeView.end)}</span>
     </div>
   </div>
 </div>
@@ -241,7 +304,7 @@
   .labels {
     display: flex;
     gap: 14px;
-    align-items: baseline;
+    align-items: center;
     font-size: 12px;
     margin-bottom: 2px;
   }
@@ -255,6 +318,17 @@
     display: flex;
     align-items: center;
     gap: 4px;
+  }
+
+  .zoom {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .zoom .span {
+    min-width: 44px;
+    text-align: center;
   }
 
   .sw {

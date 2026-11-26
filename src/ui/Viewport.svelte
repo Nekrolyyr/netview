@@ -26,11 +26,12 @@
 
   onDestroy(() => scene?.dispose());
 
-  $effect(() => {
-    if (scene && $graph) scene.load($graph);
-  });
+  // the mode first: a new bundle is laid out in the mode that is shown
   $effect(() => {
     if (scene && $graph) scene.setMode($viewMode);
+  });
+  $effect(() => {
+    if (scene && $graph) scene.load($graph);
   });
   $effect(() => {
     if (scene && $graph) scene.setTime($seekerTime);
@@ -72,12 +73,8 @@
           .filter(Boolean).join(' · '),
       };
     }
-    if (h.kind === 'community') {
-      const c = g.data.communities[h.community];
-      return { x: h.x, y: h.y, title: c.label, detail: `${compact(c.sizeWithAbsorbed)} users · sentiment ${signed(c.meanSentiment)}` };
-    }
-    const a = h.arrow;
-    return { x: h.x, y: h.y, title: `${a.from} → ${a.to}`, detail: `mean ${signed(a.link.mean)} · ${a.link.n} comments · sd ${a.link.std.toFixed(2)}` };
+    const c = g.data.communities[h.community];
+    return { x: h.x, y: h.y, title: c.label, detail: `${compact(c.sizeWithAbsorbed)} users · sentiment ${signed(c.meanSentiment)}` };
   });
 </script>
 

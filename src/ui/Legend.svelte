@@ -13,26 +13,24 @@
   <p class="faint note">Node size grows with the accounts absorbed into it (users with only this one link). The six
     largest communities have their own colour, smaller ones are grey.</p>
 
-  <h3 class="section-title">Ordered views</h3>
+  <h3 class="section-title">Views</h3>
   <p class="faint note">
-    <b>Sentiment</b>: communities along the axis by their mean sentiment towards the GSF, unrated ones on the right.
-    <b>Radial</b>: source accounts in the middle; the larger the share of a community's members with a direct link to
-    a source account, the closer it is. <b>Ring</b>: communities clockwise by size from the top. Accounts in no community
-    sit between the communities they are linked to. <b>Sphere</b>: every account on a ball that hides what lies behind
-    it; communities are outlined coloured areas that may overlap, links run along the surface.
+    <b>Radial</b> (default): source accounts in the middle; the larger the share of a community's members with a direct
+    link to a source account, the closer it is. <b>Sentiment</b>: rated communities along the axis by their mean
+    sentiment towards the GSF; source accounts and unrated communities are left out. <b>Sphere</b>: every account on a
+    ball that hides what lies behind it; communities are outlined coloured areas that may overlap, links run along the
+    surface. <b>Network</b>: the 3D layout with faint community clouds. Accounts in no community sit between the
+    communities they are linked to.
   </p>
 
-  <h3 class="section-title">Community view</h3>
-  <div class="row"><span class="cloud"></span>Community cloud (colour per community)</div>
-  <div class="row"><span class="arrow" style="background: var(--positive)"></span>Supportive comments A → B</div>
-  <div class="row"><span class="arrow" style="background: var(--negative)"></span>Hostile comments A → B</div>
-  <p class="faint note">Arrow width = |mean sentiment|, opacity = number of comments. Sentiment is the
-    rated attitude towards the GSF{#if $bundle?.meta.stance_prompt}; replies use their agreement with the parent comment{/if}.</p>
+  <h3 class="section-title">Clouds</h3>
+  <div class="row"><span class="cloud"></span>Community cloud (colour per community, named after its members' bios)</div>
 
   <h3 class="section-title">Keys</h3>
   <p class="faint note keys">
-    <span class="mono">1–7</span> view · <span class="mono">Space</span> play · <span class="mono">R</span> reset ·
-    <span class="mono">/</span> search · <span class="mono">Esc</span> clear selection · click a cloud: focus the community · double click: fly to
+    <span class="mono">1–4</span> view · <span class="mono">Space</span> play · <span class="mono">+</span> <span class="mono">−</span>
+    zoom the timeline · <span class="mono">R</span> reset · <span class="mono">/</span> search · <span class="mono">Esc</span>
+    clear selection · click a cloud: focus the community · double click: fly to
   </p>
 </div>
 
@@ -68,12 +66,6 @@
     height: 12px;
     border-radius: 50%;
     background: radial-gradient(circle, #4bddbaaa, transparent 70%);
-  }
-
-  .arrow {
-    width: 18px;
-    height: 3px;
-    border-radius: 2px;
   }
 
   .keys {

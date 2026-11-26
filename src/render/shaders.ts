@@ -110,11 +110,15 @@ attribute vec3 aColour;
 attribute float aTeff;
 attribute float aTypes;
 attribute float aHighlight;
+attribute float aVisFrom;
+attribute float aVisTo;
 uniform float uTime;
+uniform float uMix;
 varying vec3 vColour;
 varying float vActive;
 varying float vTypes;
 varying float vHighlight;
+varying float vVis;
 ${GRAY}
 void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -122,6 +126,7 @@ void main() {
   vColour = vActive > 0.5 ? aColour : inactiveColour(aColour);
   vTypes = aTypes;
   vHighlight = aHighlight;
+  vVis = mix(aVisFrom, aVisTo, uMix);
 }
 `;
 
@@ -134,11 +139,13 @@ varying vec3 vColour;
 varying float vActive;
 varying float vTypes;
 varying float vHighlight;
+varying float vVis;
 void main() {
   if ((int(vTypes + 0.5) & uTypeMask) == 0) discard;
   float a = (vActive > 0.5 ? 0.11 : 0.04) * uLod * uOpacity;
   // the links of a selection stay readable at a low link intensity
   if (uFocus > 0.5) a = vHighlight > 0.5 ? 0.75 * min(1.0, uOpacity * 5.0) : a * 0.25;
+  a *= vVis;
   if (a < 0.003) discard;
   gl_FragColor = vec4(vColour, a);
 }

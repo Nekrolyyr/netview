@@ -9,9 +9,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Graph } from '../data/graph';
 import { FLAG, type ReachResult } from '../data/types';
 import { absorbedActive, communityActivity, effectiveTimes, radiusAt } from '../filters/time';
-import { isLabelled, MODE_LAYOUT, MODE_STYLE, nodeVisibility, type ViewMode } from '../filters/visibility';
+import {
+  communityShown, isLabelled, MODE_LAYOUT, MODE_STYLE, type ModeStyle, nodeVisibility, type ViewMode,
+} from '../filters/visibility';
 import { compact } from '../ui/format';
-import { ArrowsLayer, BallLayer, CloudComposite, CloudsLayer, EdgesLayer, NodesLayer, type ArrowInfo } from './layers';
+import { BallLayer, CloudComposite, CloudsLayer, EdgesLayer, NodesLayer } from './layers';
 import { placeLabels, type LabelCandidate } from './labelPlacement';
 import {
   computeLayout, SPHERE_LINK_LIFT, SPHERE_NODE_LIFT, type Layout, type LayoutInput, type LayoutKind,
@@ -19,8 +21,7 @@ import {
 
 export type HoverInfo =
   | { kind: 'node'; node: number; x: number; y: number }
-  | { kind: 'community'; community: number; x: number; y: number }
-  | { kind: 'arrow'; arrow: ArrowInfo; x: number; y: number };
+  | { kind: 'community'; community: number; x: number; y: number };
 
 export interface SceneSettings {
   nodeScale: number;
@@ -28,7 +29,6 @@ export interface SceneSettings {
   edgeOpacity: number;
   maxLabels: number;
   autoRotate: boolean;
-  influencerEdges: boolean;
   /** names of the communities at their clouds */
   communityLabels: boolean;
   /** zoomed out: ordinary nodes recede and links fade, so the clouds and labels carry the overview */
@@ -36,7 +36,7 @@ export interface SceneSettings {
 }
 
 export const DEFAULT_SCENE_SETTINGS: SceneSettings = {
-  nodeScale: 0.5, cloudOpacity: 2, edgeOpacity: 0.1, maxLabels: 0, autoRotate: false, influencerEdges: false,
+  nodeScale: 0.5, cloudOpacity: 2, edgeOpacity: 0.1, maxLabels: 0, autoRotate: false,
   communityLabels: true, lod: true,
 };
 
@@ -81,7 +81,6 @@ export class NetworkScene {
   private nodes: NodesLayer | null = null;
   private edges: EdgesLayer | null = null;
   private clouds: CloudsLayer | null = null;
-  private arrows: ArrowsLayer | null = null;
   private ball: BallLayer | null = null;
   private centre = new THREE.Vector3();
   /** radius around the centre that holds 95 % of the nodes (camera fit; a few outliers would dominate the max) */
@@ -101,11 +100,13 @@ export class NetworkScene {
   private reach: ReachResult | null = null;
   private tEff = new Float32Array(0);
   private visTo = new Float32Array(0);
+  /** per community: its cloud and label are drawn in the current mode */
+  private shown: boolean[] = [];
   private absorbed = new Float32Array(0);
   private selected: number | null = null;
   private selectedCommunity: number | null = null;
   private settings: SceneSettings = { ...DEFAULT_SCENE_SETTINGS };
-  private styles = { edges: 1, clouds: 0.18, arrows: 0 };
+  private styles = { edges: 1, clouds: 0.18 };
   private tweens: Tween[] = [];
   private sizeTimer = 0;
   private activityDirty = true;
@@ -162,12 +163,14 @@ export class NetworkScene {
     this.nodes = new NodesLayer(graph);
     this.edges = new EdgesLayer(graph, this.nodes.colours);
     this.clouds = new CloudsLayer(graph.data.communities);
-    this.arrows = new ArrowsLayer(graph.data.communities, graph.data.sentiment, meta.colours);
-    this.scene.add(this.composite.quad, this.edges.lines, this.edges.arcs, this.nodes.points, this.arrows.group);
+    this.scene.add(this.composite.quad, this.edges.lines, this.edges.arcs, this.nodes.points);
     this.pickScene.add(this.nodes.pickPoints);
 
     this.layouts.clear();
     this.layoutKind = MODE_LAYOUT[this.mode];
+    // visibility first: the flat layouts fit the camera to the accounts that are shown
+    this.shown = communityShown(this.mode, graph.data.communities);
+    this.visTo = nodeVisibility(this.mode, arrays.flags, arrays.community, this.shown);
     const layout = this.layout(this.layoutKind);
     this.applyLayout(layout);
     if (layout.sphere) {
@@ -179,9 +182,10 @@ export class NetworkScene {
     this.camera.far = meta.extent * 40;
     this.camera.updateProjectionMatrix();
     this.tEff = new Float32Array(graph.n);
-    this.visTo = nodeVisibility(this.mode, arrays.flags);
     this.nodes.set('aVisFrom', this.visTo);
     this.nodes.set('aVisTo', this.visTo);
+    this.clouds.setShown(this.shown);
+    this.edges.setVisibility(this.visTo, this.visTo);
     this.time = meta.t_max;
     this.reach = null;
     this.selected = null;
@@ -255,21 +259,22 @@ export class NetworkScene {
       return;
     }
     const p = layout.position;
-    const n = p.length / 3;
+    const shown: number[] = [];
+    for (let i = 0; i < p.length / 3; i++) if (!this.visTo.length || this.visTo[i] > 0.5) shown.push(i);
+    const n = Math.max(1, shown.length);
     this.centre.set(0, 0, 0);
-    for (let i = 0; i < n; i++) {
+    for (const i of shown) {
       this.centre.x += p[3 * i] / n;
       this.centre.y += p[3 * i + 1] / n;
       this.centre.z += p[3 * i + 2] / n;
     }
-    const dist = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      dist[i] = Math.hypot(p[3 * i] - this.centre.x, p[3 * i + 1] - this.centre.y, p[3 * i + 2] - this.centre.z);
-    }
+    const dist = Float32Array.from(shown, (i) =>
+      Math.hypot(p[3 * i] - this.centre.x, p[3 * i + 1] - this.centre.y, p[3 * i + 2] - this.centre.z));
     dist.sort();
-    this.fitRadius = Math.max(1, dist[Math.floor(0.95 * (n - 1))] ?? this.graph?.data.meta.extent ?? 1);
+    this.fitRadius = Math.max(1, dist[Math.floor(0.95 * (dist.length - 1))] ?? this.graph?.data.meta.extent ?? 1);
     if (layout.kind !== 'force' && this.graph) {
       for (const c of this.graph.data.communities) {
+        if (!this.shown[c.id]) continue;
         const [x, y, z] = layout.centres[c.id];
         const r = Math.hypot(x - this.centre.x, y - this.centre.y, z - this.centre.z) + c.radius;
         this.fitRadius = Math.max(this.fitRadius, r);
@@ -309,11 +314,11 @@ export class NetworkScene {
   }
 
   private unload(): void {
-    for (const layer of [this.nodes, this.edges, this.clouds, this.arrows, this.ball]) layer?.dispose();
+    for (const layer of [this.nodes, this.edges, this.clouds, this.ball]) layer?.dispose();
     this.scene.clear();
     this.pickScene.clear();
     this.composite.scene.clear();
-    this.nodes = this.edges = this.clouds = this.arrows = this.ball = null;
+    this.nodes = this.edges = this.clouds = this.ball = null;
     this.graph = null;
   }
 
@@ -324,14 +329,21 @@ export class NetworkScene {
       return;
     }
     this.mode = mode;
+    const { arrays, communities } = this.graph.data;
     const from = this.currentVisibility();
-    this.visTo = nodeVisibility(mode, this.graph.arrays.flags);
+    this.shown = communityShown(mode, communities);
+    this.visTo = nodeVisibility(mode, arrays.flags, arrays.community, this.shown);
     this.nodes.set('aVisFrom', from);
     this.nodes.set('aVisTo', this.visTo);
+    this.clouds?.setShown(this.shown);
+    this.edges?.setVisibility(from, this.visTo);
     const mix = this.nodes.material.uniforms.uMix;
+    const edgeMix = this.edges?.material.uniforms.uMix;
     mix.value = 0;
+    if (edgeMix) edgeMix.value = 0;
     this.tween(0, 1, 320, (v) => {
       mix.value = v;
+      if (edgeMix) edgeMix.value = v;
       this.pickDirty = true;
     });
     this.applyStyle(MODE_STYLE[mode], true);
@@ -471,10 +483,9 @@ export class NetworkScene {
     return from.map((f, i) => f + (to[i] - f) * m);
   }
 
-  private applyStyle(target: { edges: number; clouds: number; arrows: number }, animate: boolean): void {
+  private applyStyle(target: ModeStyle, animate: boolean): void {
     const s = this.settings;
-    const edgeTarget = (this.mode === 'influencer' && s.influencerEdges ? 1 : target.edges) * s.edgeOpacity;
-    const goal = { edges: edgeTarget, clouds: target.clouds * s.cloudOpacity, arrows: target.arrows };
+    const goal = { edges: target.edges * s.edgeOpacity, clouds: target.clouds * s.cloudOpacity };
     const set = (v: typeof goal) => {
       this.styles = v;
       if (this.edges) {
@@ -482,7 +493,6 @@ export class NetworkScene {
         this.edges.setVisible(v.edges > 0.005);
       }
       if (this.clouds) this.clouds.material.uniforms.uOpacity.value = v.clouds;
-      this.arrows?.setOpacity(v.arrows);
     };
     if (!animate) {
       set(goal);
@@ -492,7 +502,6 @@ export class NetworkScene {
     this.tween(0, 1, 320, (k) => set({
       edges: start.edges + (goal.edges - start.edges) * k,
       clouds: start.clouds + (goal.clouds - start.clouds) * k,
-      arrows: start.arrows + (goal.arrows - start.arrows) * k,
     }));
   }
 
@@ -594,11 +603,6 @@ export class NetworkScene {
     const node = this.nodeAt(x, y);
     if (node >= 0) return { kind: 'node', node, x, y };
     const ndc = new THREE.Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1);
-    if (this.arrows && this.styles.arrows > 0.5) {
-      this.raycaster.setFromCamera(ndc, this.camera);
-      const [first] = this.raycaster.intersectObjects(this.arrows.group.children, false);
-      if (first) return { kind: 'arrow', arrow: first.object.userData as ArrowInfo, x, y };
-    }
     if (this.layoutKind === 'sphere' && this.ball?.mesh.visible) {
       // the cap under the cursor, where the ray meets the front of the ball
       this.raycaster.setFromCamera(ndc, this.camera);
@@ -611,6 +615,7 @@ export class NetworkScene {
       let best = -1;
       let bestScore = Infinity;
       for (const c of this.graph.data.communities) {
+        if (!this.shown[c.id]) continue;
         const centre = new THREE.Vector3(...this.centres[c.id]);
         const p = centre.clone().project(this.camera);
         if (p.z > 1) continue;
@@ -760,6 +765,7 @@ export class NetworkScene {
     const maxSize = Math.max(1, ...communities.map((c) => c.sizeWithAbsorbed));
     const candidates: (LabelCandidate & { font: number; text: string; count: string })[] = [];
     for (const c of communities) {
+      if (!this.shown[c.id]) continue;
       const at = this.centres[c.id];
       // the back of the ball hides its caps
       if (at && this.layoutKind === 'sphere' && at[0] * (this.camera.position.x - at[0])
@@ -874,7 +880,7 @@ export class NetworkScene {
       this.hoverPending = false;
       const node = this.nodeAt(this.pointer.x, this.pointer.y);
       if (node >= 0) this.onHover({ kind: 'node', node, x: this.pointer.x, y: this.pointer.y });
-      else this.onHover(this.styles.clouds > 0.5 || this.styles.arrows > 0.5 || this.layoutKind === 'sphere'
+      else this.onHover(this.styles.clouds > 0.5 || this.layoutKind === 'sphere'
         ? this.hit(this.pointer.x, this.pointer.y) : null);
     }
     if (this.clouds && this.styles.clouds > 0.003) this.composite.render(this.renderer, this.clouds.mesh, this.camera);

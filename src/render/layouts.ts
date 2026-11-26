@@ -2,10 +2,10 @@
  * Alternative node positions for the ordered view modes. Pure functions, unit tested.
  *
  * - force:     the analyzer's 3D layout as exported
- * - sentiment: communities along x by their mean sentiment towards the GSF (beeswarm in y), flat in z
+ * - sentiment: rated communities (not the source accounts) along x by their mean sentiment towards the GSF
+ *              (beeswarm in y), flat in z
  * - radial:    source accounts in the middle; a community is the closer, the larger the share of its
  *              members with a direct link to a source account
- * - ring:      communities on a ring by size (largest at 12 o'clock, clockwise), source accounts inside
  * - sphere:    every node on the surface of a ball; communities keep the directions they have in the 3D
  *              layout (spread apart a little) and become caps that may overlap
  *
@@ -16,8 +16,9 @@
  */
 
 import { FLAG, UNCLUSTERED } from '../data/types';
+import { isSentimentCommunity } from '../filters/visibility';
 
-export type LayoutKind = 'force' | 'sentiment' | 'radial' | 'ring' | 'sphere';
+export type LayoutKind = 'force' | 'sentiment' | 'radial' | 'sphere';
 
 export interface LayoutCommunity {
   centre: [number, number, number];
@@ -82,7 +83,7 @@ export function computeLayout(kind: LayoutKind, input: LayoutInput): Layout {
   if (kind === 'force') return forceLayout(input);
   if (kind === 'sphere') return sphereLayout(input);
   const { centres, guides } = kind === 'sentiment' ? sentimentPlacement(input.communities)
-    : kind === 'radial' ? radialPlacement(input) : ringPlacement(input.communities);
+    : radialPlacement(input);
   return { kind, position: placeNodes(input, centres), centres, squash: SQUASH, guides };
 }
 
@@ -116,26 +117,26 @@ export function beeswarmY(x: number, r: number, placed: Disc[], gap: number): nu
   return candidates[candidates.length - 1];
 }
 
+/** Only the communities of `isSentimentCommunity` get a place; the others keep the origin and are hidden. */
 function sentimentPlacement(communities: LayoutCommunity[]) {
   const gap = gapOf(communities);
-  const rated = communities.map((c) => c.meanSentiment).filter((s): s is number => s !== null && Number.isFinite(s));
+  const shown = communities.filter(isSentimentCommunity);
+  const rated = shown.map((c) => c.meanSentiment as number);
   let lo = Math.floor(Math.min(0, ...rated));
   let hi = Math.ceil(Math.max(0, ...rated));
   if (hi - lo < 2) {
     lo = Math.min(lo, -1);
     hi = Math.max(hi, 1);
   }
-  const area = communities.reduce((s, c) => s + (2 * c.radius + gap) ** 2, 0);
-  const maxR = Math.max(1, ...communities.map((c) => c.radius));
+  const area = shown.reduce((s, c) => s + (2 * c.radius + gap) ** 2, 0);
+  const maxR = Math.max(1, ...shown.map((c) => c.radius));
   const width = Math.max(6 * maxR, 1.8 * Math.sqrt(area));
   const xOf = (s: number) => ((s - lo) / (hi - lo) - 0.5) * width;
-  const unratedX = width / 2 + 2 * maxR + gap;
   const placed: Disc[] = [];
   const centres: [number, number, number][] = communities.map(() => [0, 0, 0]);
-  for (const i of bySize(communities)) {
+  for (const i of bySize(communities).filter((i) => isSentimentCommunity(communities[i]))) {
     const c = communities[i];
-    const s = c.meanSentiment;
-    const x = s === null || !Number.isFinite(s) ? unratedX : xOf(s);
+    const x = xOf(c.meanSentiment as number);
     const y = beeswarmY(x, c.radius, placed, gap);
     placed.push({ x, y, r: c.radius });
     centres[i] = [x, y, 0];
@@ -153,9 +154,6 @@ function sentimentPlacement(communities: LayoutCommunity[]) {
     { kind: 'text', at: [xOf(hi), bottom - 3.6 * tick, 0], text: 'supportive →', align: 'right', strong: true },
     { kind: 'text', at: [0, bottom - 5.6 * tick, 0], text: 'mean sentiment of the comments towards the GSF', align: 'center' },
   );
-  if (communities.some((c) => c.meanSentiment === null || !Number.isFinite(c.meanSentiment))) {
-    guides.push({ kind: 'text', at: [unratedX, bottom - 1.6 * tick, 0], text: 'not rated', align: 'center' });
-  }
   return { centres, guides };
 }
 
@@ -241,32 +239,6 @@ function radialPlacement(input: LayoutInput) {
   }
   const outer = rOf(0) + 0.6 * gap;
   guides.push({ kind: 'text', at: [0, -outer, 0], text: 'rings: share of a community’s members linked directly to a source account', align: 'center' });
-  return { centres, guides };
-}
-
-function ringPlacement(communities: LayoutCommunity[]) {
-  const gap = gapOf(communities);
-  const source = communities.findIndex((c) => c.isSource);
-  const order = bySize(communities).filter((i) => i !== source);
-  const centres: [number, number, number][] = communities.map(() => [0, 0, 0]);
-  const arcs = order.map((i) => 2 * communities[i].radius + gap);
-  const length = arcs.reduce((s, a) => s + a, 0);
-  const maxR = Math.max(1, ...communities.map((c) => c.radius));
-  const sourceR = source >= 0 ? communities[source].radius : 0;
-  // room inside the ring for the source accounts and the unclustered accounts between them and the ring
-  const radius = Math.max(length / (2 * Math.PI), 2.5 * (sourceR + maxR + gap));
-  const stretch = (2 * Math.PI * radius) / Math.max(length, 1e-9);
-  let arc = 0;
-  order.forEach((i, k) => {
-    // the largest centred at 12 o'clock, the others clockwise
-    const a = Math.PI / 2 - ((arc + arcs[k] / 2 - arcs[0] / 2) * stretch) / radius;
-    arc += arcs[k];
-    centres[i] = [radius * Math.cos(a), radius * Math.sin(a), 0];
-  });
-  const guides: Guide[] = [];
-  if (order.length) {
-    guides.push({ kind: 'text', at: [0, radius + communities[order[0]].radius + gap, 0], text: 'largest ↻', align: 'center', strong: true });
-  }
   return { centres, guides };
 }
 

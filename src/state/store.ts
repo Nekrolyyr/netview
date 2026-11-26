@@ -6,14 +6,8 @@ import { BundleClient } from '../data/client';
 import { Graph } from '../data/graph';
 import type { BundleData, ReachResult } from '../data/types';
 import type { ViewMode } from '../filters/visibility';
+import { defaultWindow, type TimeWindow } from '../filters/timeline';
 import { DEFAULT_SCENE_SETTINGS, type HoverInfo, type SceneSettings } from '../render/NetworkScene';
-
-export interface MediaGroup {
-  id: string;
-  name: string;
-  colour: string;
-  media: string[];
-}
 
 export const client = new BundleClient();
 
@@ -23,15 +17,16 @@ export const fileName = writable<string>('');
 export const loading = writable<string | null>(null);
 export const loadError = writable<string | null>(null);
 
-export const viewMode = writable<ViewMode>('network');
+export const viewMode = writable<ViewMode>('radial');
 export const seekerTime = writable<number>(0);
 export const playing = writable(false);
-/** 1 = the whole timeline in 40 seconds */
+/** 1 = the visible part of the timeline in 40 seconds */
 export const playSpeed = writable(1);
+/** the part of the timeline the seeker shows (zoom and pan) */
+export const timeView = writable<TimeWindow>({ start: 0, end: 1 });
 
 export const selectedMedia = writable<Set<string>>(new Set());
 export const reach = writable<ReachResult | null>(null);
-export const groups = writable<MediaGroup[]>([]);
 
 /** Medium shown in the media viewer */
 export const viewedMedia = writable<string | null>(null);
@@ -41,8 +36,8 @@ export const hovered = writable<HoverInfo | null>(null);
 export const edgeTypes = writable<number>(0xff);
 
 export const DEFAULT_SETTINGS: SceneSettings = DEFAULT_SCENE_SETTINGS;
-// v2: new defaults (smaller nodes, stronger clouds, faint links, no node labels) replace the stored v1 values
-const SETTINGS_KEY = 'netview.settings.v2';
+// v3: the influencer link option is gone
+const SETTINGS_KEY = 'netview.settings.v3';
 export const settings = writable<SceneSettings>(loadJson(SETTINGS_KEY, DEFAULT_SETTINGS));
 
 /** Requests from the panels to the viewport (fly to a node or community, reset the view). */
@@ -68,16 +63,6 @@ function saveJson(key: string, value: unknown): void {
 }
 
 settings.subscribe((s) => saveJson(SETTINGS_KEY, s));
-
-function groupsKey(): string | null {
-  const b = get(bundle);
-  return b ? `netview.groups.${b.key}` : null;
-}
-
-groups.subscribe((g) => {
-  const key = groupsKey();
-  if (key) saveJson(key, g);
-});
 
 // ---------------------------------------------------------------- actions
 export function openFile(file: File): Promise<void> {
@@ -119,16 +104,10 @@ async function openBundle(name: string, message: string, read: () => Promise<Arr
     hovered.set(null);
     playing.set(false);
     seekerTime.set(data.meta.t_max);
+    timeView.set(defaultWindow(data.meta));
     bundle.set(data);
     graph.set(new Graph(data));
     fileName.set(name);
-    let stored: MediaGroup[] = [];
-    try {
-      stored = JSON.parse(localStorage.getItem(`netview.groups.${data.key}`) ?? '[]');
-    } catch {
-      stored = [];
-    }
-    groups.set(Array.isArray(stored) ? stored : []);
   } catch (err) {
     loadError.set((err as Error).message);
   } finally {

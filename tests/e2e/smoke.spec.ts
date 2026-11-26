@@ -19,18 +19,13 @@ test('opens a bundle and drives views, search, time seeker and media filter', as
   const shot = await page.getByTestId('viewport').screenshot();
   expect(shot.byteLength).toBeGreaterThan(30_000);
 
-  // view modes by keyboard
-  await page.keyboard.press('2');
-  await expect(page.getByRole('tab', { name: 'Community' })).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('3');
-  await expect(page.getByRole('tab', { name: 'Influencer' })).toHaveAttribute('aria-selected', 'true');
-  for (const [key, name] of [['4', 'Sentiment'], ['5', 'Radial'], ['6', 'Ring'], ['7', 'Sphere']]) {
+  // view modes by keyboard; the radial view is the default
+  await expect(page.getByRole('tab', { name: 'Radial' })).toHaveAttribute('aria-selected', 'true');
+  for (const [key, name] of [['3', 'Sentiment'], ['4', 'Sphere'], ['1', 'Network'], ['2', 'Radial']]) {
     await page.keyboard.press(key);
     await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
-    await page.waitForTimeout(1000);                    // the morph to the ordered layout
+    await page.waitForTimeout(1000);                    // the morph to the next layout
   }
-  await page.keyboard.press('1');
-  await page.waitForTimeout(1000);
 
   // search → node panel
   await page.locator('#node-search').fill('influencer_2');
@@ -39,8 +34,8 @@ test('opens a bundle and drives views, search, time seeker and media filter', as
   await expect(page.getByTestId('details').getByText('Influencer', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // community panel from the overview list
-  await page.getByTestId('details').getByRole('button', { name: /a_user/ }).first().click();
+  // community panel from the overview list (the fixture has no biographies: communities are numbered)
+  await page.getByTestId('details').getByRole('button', { name: /Community \d+/ }).first().click();
   await expect(page.getByText('Sentiment towards others')).toBeVisible();
   await page.keyboard.press('Escape');
 

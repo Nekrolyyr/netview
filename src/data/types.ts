@@ -122,6 +122,8 @@ export interface MediaInfo {
   hopCount: number;
   absorbedReached: number;
   hasThumbnail: boolean;
+  /** Node indices of the authors (owner first); a medium is listed when one of them is a source account. */
+  authors: number[];
   /** Downloaded files served from data/media/ (carousel items in order); empty when none were exported. */
   files: MediaFile[];
 }

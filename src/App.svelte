@@ -19,12 +19,9 @@
     if (target.closest('input, textarea, select')) return;
     if (!$bundle) return;
     if (e.key === '1') viewMode.set('network');
-    else if (e.key === '2') viewMode.set('community');
-    else if (e.key === '3') viewMode.set('influencer');
-    else if (e.key === '4') viewMode.set('sentiment');
-    else if (e.key === '5') viewMode.set('radial');
-    else if (e.key === '6') viewMode.set('ring');
-    else if (e.key === '7') viewMode.set('sphere');
+    else if (e.key === '2') viewMode.set('radial');
+    else if (e.key === '3') viewMode.set('sentiment');
+    else if (e.key === '4') viewMode.set('sphere');
     else if (e.key === 'r' || e.key === 'R') cameraRequest.set({ kind: 'reset' });
     else if (e.key === ' ') {
       e.preventDefault();
@@ -91,7 +88,7 @@
   }
 
   .app.has-bundle {
-    grid-template-columns: 300px minmax(0, 1fr) 340px;
+    grid-template-columns: 360px minmax(0, 1fr) 340px;
     grid-template-rows: 52px minmax(0, 1fr) auto;
     grid-template-areas:
       'top top top'

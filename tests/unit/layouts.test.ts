@@ -58,17 +58,17 @@ describe('layouts', () => {
   });
 
   it('sentiment orders communities from hostile to supportive along x', () => {
-    const l = computeLayout('sentiment', input());
-    const x = l.centres.map((c) => c[0]);
-    expect(x[0]).toBeLessThan(x[2]);                 // −2 < +1
-    expect(x[2]).toBeLessThan(x[1]);                 // +1 < +3
+    const l = computeLayout('sentiment', input([-2, 3, 1]));
+    expect(l.centres[0][0]).toBeLessThan(l.centres[1][0]);   // −2 < +3
     expect(l.guides.some((g) => g.kind === 'text' && g.text.includes('supportive'))).toBe(true);
   });
 
-  it('unrated communities get their own column right of the axis', () => {
+  it('sentiment places neither the source community nor the unrated ones', () => {
     const l = computeLayout('sentiment', input([-2, null, 1]));
-    expect(l.centres[1][0]).toBeGreaterThan(Math.max(l.centres[0][0], l.centres[2][0]));
-    expect(l.guides.some((g) => g.kind === 'text' && g.text === 'not rated')).toBe(true);
+    expect(l.centres[0][0]).toBeLessThan(0);
+    expect(l.centres[1]).toEqual([0, 0, 0]);
+    expect(l.centres[2]).toEqual([0, 0, 0]);
+    expect(l.guides.some((g) => g.kind === 'text' && g.text === 'not rated')).toBe(false);
   });
 
   it('radial puts the source community in the middle and closer communities inside', () => {
@@ -79,16 +79,8 @@ describe('layouts', () => {
     expect(r[0]).toBeLessThan(r[1]);
   });
 
-  it('ring starts with the largest community at 12 o’clock, source in the middle', () => {
-    const l = computeLayout('ring', input());
-    const [x, y] = l.centres[0];
-    expect(Math.abs(x)).toBeLessThan(1e-6);
-    expect(y).toBeGreaterThan(0);
-    expect(l.centres[2]).toEqual([0, 0, 0]);
-  });
-
   it('unclustered nodes land between their neighbours; unlinked ones near the middle', () => {
-    for (const kind of ['sentiment', 'radial', 'ring'] as const) {
+    for (const kind of ['sentiment', 'radial'] as const) {
       const l = computeLayout(kind, input());
       const [x] = at(l.position, 5);
       const a = at(l.position, 0)[0];
@@ -100,11 +92,13 @@ describe('layouts', () => {
   });
 
   it('communities of the flat layouts do not overlap', () => {
-    for (const kind of ['sentiment', 'radial', 'ring'] as const) {
-      const l = computeLayout(kind, input([1, 1, 1]));
-      const { communities } = input();
-      for (let a = 0; a < 3; a++) {
-        for (let b = a + 1; b < 3; b++) {
+    const { communities } = input();
+    // the sentiment view places the rated communities only (the source community stays out)
+    for (const [kind, shown] of [['sentiment', [0, 1]], ['radial', [0, 1, 2]]] as const) {
+      const l = computeLayout(kind, input([1, 2, 1]));
+      for (const a of shown) {
+        for (const b of shown) {
+          if (b <= a) continue;
           const d = Math.hypot(l.centres[a][0] - l.centres[b][0], l.centres[a][1] - l.centres[b][1]);
           expect(d).toBeGreaterThanOrEqual(communities[a].radius + communities[b].radius);
         }

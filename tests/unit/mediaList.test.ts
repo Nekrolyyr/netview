@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import type { MediaInfo } from '../../src/data/types';
-import { filterMedia, groupsByOwner, groupsByWeek, rangeBetween, weekOf } from '../../src/ui/mediaGroups';
+import { FLAG, type MediaInfo } from '../../src/data/types';
+import { filterMedia, rangeBetween, sourceMedia } from '../../src/ui/mediaList';
 
 const m = (pk: string, owner: string, day: string, extra: Partial<MediaInfo> = {}): MediaInfo => ({
   pk, code: pk.toUpperCase(), ownerIdx: 0, owner, kind: 'post', takenAt: Date.parse(`${day}T12:00:00Z`) / 1000,
   caption: `caption ${pk}`, likes: 1, comments: 1, meanSentiment: null, nRated: null, directCount: 0, hopCount: 0,
-  absorbedReached: 0, hasThumbnail: false, files: [], ...extra,
+  absorbedReached: 0, hasThumbnail: false, authors: [0], files: [], ...extra,
 });
 
 const media = [
@@ -23,15 +23,19 @@ describe('media list', () => {
     expect(filterMedia(media, { ...none, from: '2025-10-01', to: '2025-10-02' }, 'newest').map((x) => x.pk)).toEqual(['a']);
   });
 
-  it('sorts by date and reach', () => {
+  it('sorts by date and reach (reach = direct + one hop, largest first)', () => {
     expect(filterMedia(media, none, 'newest').map((x) => x.pk)).toEqual(['b', 'a', 'c']);
     expect(filterMedia(media, none, 'reach').map((x) => x.pk)).toEqual(['c', 'b', 'a']);
   });
 
-  it('builds automatic groups by owner and week', () => {
-    expect(groupsByOwner(media)[0]).toMatchObject({ name: '@gsf', media: ['a', 'b'] });
-    expect(weekOf(Date.parse('2025-10-03T12:00:00Z') / 1000)).toBe('2025-09-29');
-    expect(groupsByWeek(media).map((g) => g.media.length)).toEqual([2, 1]);
+  it('keeps the media with at least one source account among the authors', () => {
+    const flags = new Uint8Array([0, FLAG.whitelist, 0]);
+    const withCoauthor = [
+      m('x', 'someone', '2025-10-01', { authors: [2, 1] }),   // co-author 1 is a source account
+      m('y', 'someone', '2025-10-01', { authors: [2] }),
+      m('z', 'someone', '2025-10-01', { authors: [] }),
+    ];
+    expect(sourceMedia(withCoauthor, flags).map((x) => x.pk)).toEqual(['x']);
   });
 
   it('selects ranges in list order', () => {

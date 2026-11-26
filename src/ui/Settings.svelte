@@ -24,8 +24,6 @@
       oninput={(e) => update('maxLabels', +e.currentTarget.value)} /></label>
   <label class="check"><input type="checkbox" checked={$settings.autoRotate}
       onchange={(e) => update('autoRotate', e.currentTarget.checked)} /> Auto-rotate</label>
-  <label class="check"><input type="checkbox" checked={$settings.influencerEdges}
-      onchange={(e) => update('influencerEdges', e.currentTarget.checked)} /> Links in the influencer view</label>
   <label class="check"><input type="checkbox" checked={$settings.communityLabels}
       onchange={(e) => update('communityLabels', e.currentTarget.checked)} /> Community labels</label>
   <label class="check" title="Zoomed out, ordinary accounts recede and links fade; zoom in for the details">

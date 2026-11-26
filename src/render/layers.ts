@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 
 import type { Graph } from '../data/graph';
-import { FLAG, UNCLUSTERED, type CommunityInfo, type SentimentLink } from '../data/types';
+import { FLAG, UNCLUSTERED, type CommunityInfo } from '../data/types';
 import { arcPoints, type SphereCap } from './layouts';
 import {
   ballFragment, ballVertex, cloudFragment, cloudVertex, compositeFragment, compositeVertex, edgeFragment, edgeVertex,
@@ -114,6 +114,9 @@ export class EdgesLayer {
   private arcMode = false;
   private edgeTime: Float32Array;
   private edgeHighlight: Uint8Array;
+  /** per link: 1 when both ends are visible (the mode's visibility, morphed like the nodes) */
+  private edgeVisFrom: Float32Array;
+  private edgeVisTo: Float32Array;
 
   constructor(readonly graph: Graph, private nodeColour: Float32Array) {
     const { edge_src, edge_dst, edge_types, position } = graph.arrays;
@@ -139,10 +142,13 @@ export class EdgesLayer {
     g.setAttribute('aTypes', new THREE.BufferAttribute(types, 1));
     g.setAttribute('aTeff', new THREE.BufferAttribute(new Float32Array(m * 2), 1));
     g.setAttribute('aHighlight', new THREE.BufferAttribute(new Float32Array(m * 2), 1));
+    g.setAttribute('aVisFrom', new THREE.BufferAttribute(new Float32Array(m * 2).fill(1), 1));
+    g.setAttribute('aVisTo', new THREE.BufferAttribute(new Float32Array(m * 2).fill(1), 1));
     this.material = new THREE.ShaderMaterial({
       vertexShader: edgeVertex, fragmentShader: edgeFragment,
       uniforms: {
         uTime: { value: 0 }, uTypeMask: { value: 0xff }, uOpacity: { value: 1 }, uFocus: { value: 0 }, uLod: { value: 1 },
+        uMix: { value: 1 },
       },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
@@ -155,6 +161,8 @@ export class EdgesLayer {
     this.arcs.visible = false;
     this.edgeTime = new Float32Array(m);
     this.edgeHighlight = new Uint8Array(m);
+    this.edgeVisFrom = new Float32Array(m).fill(1);
+    this.edgeVisTo = new Float32Array(m).fill(1);
   }
 
   /** Build the arcs between the given node positions on a ball around the origin. */
@@ -197,6 +205,8 @@ export class EdgesLayer {
     g.setAttribute('aTypes', new THREE.BufferAttribute(types, 1));
     g.setAttribute('aTeff', new THREE.BufferAttribute(new Float32Array(vertices), 1));
     g.setAttribute('aHighlight', new THREE.BufferAttribute(new Float32Array(vertices), 1));
+    g.setAttribute('aVisFrom', new THREE.BufferAttribute(new Float32Array(vertices), 1));
+    g.setAttribute('aVisTo', new THREE.BufferAttribute(new Float32Array(vertices), 1));
     this.writeArcs();
   }
 
@@ -212,19 +222,45 @@ export class EdgesLayer {
     this.arcs.visible = visible && this.arcMode;
   }
 
-  /** Copy the per-link time and highlight onto the arc vertices. */
+  /** Links are shown only between visible accounts: ``from`` and ``to`` are the node visibilities (0 or 1). */
+  setVisibility(from: Float32Array, to: Float32Array): void {
+    const { edge_src, edge_dst } = this.graph.arrays;
+    for (let e = 0; e < edge_src.length; e++) {
+      this.edgeVisFrom[e] = Math.min(from[edge_src[e]], from[edge_dst[e]]);
+      this.edgeVisTo[e] = Math.min(to[edge_src[e]], to[edge_dst[e]]);
+    }
+    for (const name of ['aVisFrom', 'aVisTo'] as const) {
+      const a = this.lines.geometry.getAttribute(name) as THREE.BufferAttribute;
+      const arr = a.array as Float32Array;
+      const src = name === 'aVisFrom' ? this.edgeVisFrom : this.edgeVisTo;
+      for (let e = 0; e < src.length; e++) arr[2 * e] = arr[2 * e + 1] = src[e];
+      a.needsUpdate = true;
+    }
+    this.writeArcs();
+  }
+
+  /** Copy the per-link time, highlight and visibility onto the arc vertices. */
   private writeArcs(): void {
     if (!this.arcEdge.length) return;
     const t = this.arcGeometry.getAttribute('aTeff') as THREE.BufferAttribute;
     const h = this.arcGeometry.getAttribute('aHighlight') as THREE.BufferAttribute;
+    const vf = this.arcGeometry.getAttribute('aVisFrom') as THREE.BufferAttribute;
+    const vt = this.arcGeometry.getAttribute('aVisTo') as THREE.BufferAttribute;
     const ta = t.array as Float32Array;
     const ha = h.array as Float32Array;
+    const fa = vf.array as Float32Array;
+    const ya = vt.array as Float32Array;
     for (let v = 0; v < this.arcEdge.length; v++) {
-      ta[v] = this.edgeTime[this.arcEdge[v]];
-      ha[v] = this.edgeHighlight[this.arcEdge[v]];
+      const e = this.arcEdge[v];
+      ta[v] = this.edgeTime[e];
+      ha[v] = this.edgeHighlight[e];
+      fa[v] = this.edgeVisFrom[e];
+      ya[v] = this.edgeVisTo[e];
     }
     t.needsUpdate = true;
     h.needsUpdate = true;
+    vf.needsUpdate = true;
+    vt.needsUpdate = true;
   }
 
   /** Move the line ends to the given node positions (x, y, z per node). */
@@ -303,6 +339,8 @@ export class CloudsLayer {
   readonly mesh: THREE.Mesh;
   private community: Uint16Array;
   private colours: Float32Array;
+  /** splat weights as exported (``setShown`` scales the attribute by them) */
+  private weights: Float32Array;
   /** splat centres of the exported layout */
   private base: Float32Array;
 
@@ -326,7 +364,9 @@ export class CloudsLayer {
         this.community[k] = c.id;
       }
     }
-    this.colours = colour;
+    // the base colours: the focus dims the attribute, so the attribute must not be the base
+    this.colours = new Float32Array(colour);
+    this.weights = new Float32Array(weight);
     this.base = new Float32Array(centre);
     const quad = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]);
     const g = this.geometry;
@@ -374,6 +414,14 @@ export class CloudsLayer {
       arr[3 * k + 1] = to[1] + this.base[3 * k + 1] - c.centre[1];
       arr[3 * k + 2] = to[2] + (this.base[3 * k + 2] - c.centre[2]) * squash;
     }
+    a.needsUpdate = true;
+  }
+
+  /** Hide the clouds of the communities that are not shown (their weight is zero: they add nothing). */
+  setShown(shown: boolean[]): void {
+    const a = this.geometry.getAttribute('iWeight') as THREE.InstancedBufferAttribute;
+    const arr = a.array as Float32Array;
+    for (let k = 0; k < this.community.length; k++) arr[k] = shown[this.community[k]] === false ? 0 : this.weights[k];
     a.needsUpdate = true;
   }
 
@@ -524,76 +572,5 @@ export class BallLayer {
     this.mesh.geometry.dispose();
     this.material.dispose();
     (this.pickMesh.material as THREE.Material).dispose();
-  }
-}
-
-export interface ArrowInfo {
-  link: SentimentLink;
-  from: string;
-  to: string;
-}
-
-/** Curved arrows between community clouds: green = supportive (mean > 0), red = hostile. */
-export class ArrowsLayer {
-  readonly group = new THREE.Group();
-  private materials: THREE.MeshBasicMaterial[] = [];
-  private baseOpacity: number[] = [];
-
-  constructor(communities: CommunityInfo[], links: SentimentLink[], colours: Record<string, string>) {
-    const maxN = Math.max(1, ...links.map((l) => l.n));
-    // widths relative to the typical cloud, so arrows read the same at any layout scale
-    const scale = communities.reduce((s, c) => s + c.radius, 0) / Math.max(1, communities.length) / 60;
-    const positive = new THREE.Color(colours.positive ?? '#3ddc84');
-    const negative = new THREE.Color(colours.negative ?? '#ff4d4d');
-    const up = new THREE.Vector3(0, 1, 0);
-    for (const link of links) {
-      const a = communities[link.src];
-      const b = communities[link.dst];
-      if (!a || !b) continue;
-      const ca = new THREE.Vector3(...a.centre);
-      const cb = new THREE.Vector3(...b.centre);
-      const dist = ca.distanceTo(cb);
-      if (dist < 1e-6) continue;
-      const dir = cb.clone().sub(ca).normalize();
-      const start = ca.clone().addScaledVector(dir, Math.min(a.radius * 0.7, dist * 0.3));
-      const end = cb.clone().addScaledVector(dir, -Math.min(b.radius * 0.7, dist * 0.3));
-      // A→B and B→A bend to opposite sides of the same plane
-      const lowFirst = link.src < link.dst;
-      const base = lowFirst ? dir.clone() : dir.clone().negate();
-      let side = new THREE.Vector3().crossVectors(base, up);
-      if (side.lengthSq() < 1e-6) side = new THREE.Vector3(1, 0, 0);
-      side.normalize().multiplyScalar(dist * 0.12 * (lowFirst ? 1 : -1));
-      const control = start.clone().add(end).multiplyScalar(0.5).add(side);
-      const curve = new THREE.QuadraticBezierCurve3(start, control, end);
-      const width = (0.5 + 2.0 * Math.min(1, Math.abs(link.mean) / 5)) * scale;
-      const opacity = 0.25 + 0.5 * Math.log1p(link.n) / Math.log1p(maxN);
-      const material = new THREE.MeshBasicMaterial({
-        color: link.mean >= 0 ? positive : negative, transparent: true, opacity: 0, depthWrite: false,
-      });
-      const info: ArrowInfo = { link, from: a.label, to: b.label };
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, width, 8, false), material);
-      tube.userData = info;
-      const tangent = curve.getTangent(1);
-      const head = new THREE.Mesh(new THREE.ConeGeometry(width * 3, width * 8, 12), material);
-      head.position.copy(end);
-      head.quaternion.setFromUnitVectors(up, tangent);
-      head.userData = info;
-      this.group.add(tube, head);
-      this.materials.push(material);
-      this.baseOpacity.push(opacity);
-    }
-    this.group.renderOrder = 3;
-  }
-
-  setOpacity(factor: number): void {
-    this.group.visible = factor > 0.01;
-    this.materials.forEach((m, i) => (m.opacity = this.baseOpacity[i] * factor));
-  }
-
-  dispose(): void {
-    this.group.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.geometry.dispose();
-    });
-    this.materials.forEach((m) => m.dispose());
   }
 }
