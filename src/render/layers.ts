@@ -150,7 +150,11 @@ export class EdgesLayer {
         uTime: { value: 0 }, uTypeMask: { value: 0xff }, uOpacity: { value: 1 }, uFocus: { value: 0 }, uLod: { value: 1 },
         uMix: { value: 1 },
       },
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      // additive colour, and the coverage added to the alpha too: the canvas is transparent and composited
+      // premultiplied, so with plain AdditiveBlending (alpha += a²) links outside the clouds vanished
+      transparent: true, depthWrite: false, blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
     });
     this.lines = new THREE.LineSegments(g, this.material);
     this.lines.frustumCulled = false;

@@ -15,12 +15,14 @@
     sentiment_mean: number | null; sentiment_n: number | null;
   }
   interface CommentRow { comment_pk: string; created_at: number | null; text: string | null; sentiment: number | null;
-    relevance: number | null; parent_comment_pk: string | null; code: string | null; owner_username: string | null }
-  interface AbsorbedRow { username: string | null; link_types: number; direction: number; t_act: number | null }
+    relevance: number | null; parent_comment_pk: string | null; code: string | null; owner_username: string | null;
+    user_id?: string; author?: string | null }
+  interface AbsorbedRow { user_id: string; username: string | null; link_types: number; direction: number; t_act: number | null }
 
   let info = $state<NodeRow | null>(null);
   let comments = $state<CommentRow[]>([]);
   let absorbed = $state<AbsorbedRow[]>([]);
+  let absorbedComments = $state<CommentRow[]>([]);
   let media = $state<{ pk: string; level: 1 | 2; t: number }[]>([]);
   let showAbsorbed = $state(false);
   let neighbourType = $state<EdgeType | ''>('');
@@ -35,9 +37,17 @@
            FROM comments c LEFT JOIN media m USING (media_pk)
           WHERE c.user_idx = ? AND c.user_id = ? ORDER BY c.created_at DESC LIMIT 100`, [n, row.user_id])
         .then((r) => (comments = r));
+      // absorbed users' comments are exported under the host's idx with their own user_id
+      client.query<CommentRow & Record<string, unknown>>(
+        `SELECT c.comment_pk, c.created_at, c.text, c.sentiment, c.relevance, c.parent_comment_pk, m.code, m.owner_username,
+                c.user_id, a.username AS author
+           FROM comments c LEFT JOIN media m USING (media_pk)
+           LEFT JOIN absorbed a ON a.host_idx = c.user_idx AND a.user_id = c.user_id
+          WHERE c.user_idx = ? AND c.user_id IS NOT ? ORDER BY c.created_at DESC LIMIT 200`, [n, row.user_id])
+        .then((r) => (absorbedComments = r));
     });
     client.query<AbsorbedRow & Record<string, unknown>>(
-      'SELECT username, link_types, direction, t_act FROM absorbed WHERE host_idx = ? ORDER BY t_act IS NULL, t_act LIMIT 300',
+      'SELECT user_id, username, link_types, direction, t_act FROM absorbed WHERE host_idx = ? ORDER BY t_act IS NULL, t_act LIMIT 300',
       [n]).then((r) => (absorbed = r));
     client.mediaOf(n).then((r) => (media = r));
   });
@@ -54,6 +64,11 @@
     filtered.sort((a, b) => label_priority[b.node] - label_priority[a.node]);
     return { total: list.length, counts, top: filtered.slice(0, 60) };
   });
+  const absorbedCommentCount = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const c of absorbedComments) if (c.user_id) counts.set(c.user_id, (counts.get(c.user_id) ?? 0) + 1);
+    return counts;
+  });
   const mediaByPk = $derived(new Map(($bundle?.media ?? []).map((m) => [m.pk, m])));
   const reachLevel = $derived($reach ? $reach.level[node] : null);
   const active = $derived(($reach ? $reach.time[node] : Number.isFinite(g.arrays.t_act[node]) ? g.arrays.t_act[node] : meta.t_max) <= $seekerTime);
@@ -62,6 +77,19 @@
     return EDGE_TYPES.filter((t) => mask & EDGE_BIT[t]).map((t) => EDGE_LABELS[t]).join(', ');
   }
 </script>
+
+{#snippet commentItem(c: CommentRow)}
+  <div class="comment">
+    <div class="cmeta faint">
+      {#if c.author !== undefined}<span class="author">@{c.author ?? '?'}</span>{/if}
+      <span class="num">{formatDate(c.created_at)}</span>
+      {#if c.code}on <a href="https://www.instagram.com/p/{c.code}/" target="_blank" rel="noreferrer noopener">@{c.owner_username}/{c.code}</a>{/if}
+      {#if c.parent_comment_pk}<span>(reply)</span>{/if}
+      <span class="score num" style="color: {sentimentColour(c.sentiment)}" title="sentiment">{signed(c.sentiment, 1)}</span>
+    </div>
+    {#if c.text}<div class="ctext">{c.text}</div>{:else}<div class="faint">(text not exported)</div>{/if}
+  </div>
+{/snippet}
 
 {#if info}
   <div class="head">
@@ -143,11 +171,16 @@
         <ul class="list compact">
           {#each absorbed as a, i (i)}
             <li><span class="nm">@{a.username ?? '?'}</span>
+              {#if absorbedCommentCount.get(a.user_id)}<span class="faint num" title="comments">💬 {absorbedCommentCount.get(a.user_id)}</span>{/if}
               <span class="faint">{typesOf(a.link_types)} {a.direction === 1 ? '→' : a.direction === 2 ? '←' : '↔'}</span>
               <span class="faint num">{a.t_act ? formatDate(a.t_act) : ''}</span></li>
           {/each}
           {#if info.absorbed_count > absorbed.length}<li class="faint">… and {compact(info.absorbed_count - absorbed.length)} more</li>{/if}
         </ul>
+        {#if absorbedComments.length}
+          <h4 class="sub-title faint">Comments by absorbed accounts ({absorbedComments.length}{absorbedComments.length === 200 ? '+' : ''})</h4>
+          {#each absorbedComments as c (c.comment_pk)}{@render commentItem(c)}{/each}
+        {/if}
       {/if}
     </section>
   {/if}
@@ -155,17 +188,7 @@
   {#if comments.length}
     <section>
       <h3 class="section-title">Comments ({comments.length}{comments.length === 100 ? '+' : ''})</h3>
-      {#each comments as c (c.comment_pk)}
-        <div class="comment">
-          <div class="cmeta faint">
-            <span class="num">{formatDate(c.created_at)}</span>
-            {#if c.code}on <a href="https://www.instagram.com/p/{c.code}/" target="_blank" rel="noreferrer noopener">@{c.owner_username}/{c.code}</a>{/if}
-            {#if c.parent_comment_pk}<span>(reply)</span>{/if}
-            <span class="score num" style="color: {sentimentColour(c.sentiment)}" title="sentiment">{signed(c.sentiment, 1)}</span>
-          </div>
-          {#if c.text}<div class="ctext">{c.text}</div>{:else}<div class="faint">(text not exported)</div>{/if}
-        </div>
-      {/each}
+      {#each comments as c (c.comment_pk)}{@render commentItem(c)}{/each}
     </section>
   {/if}
 
@@ -371,6 +394,16 @@
 
   .cmeta a {
     color: var(--muted);
+  }
+
+  .author {
+    color: var(--muted);
+  }
+
+  .sub-title {
+    margin: 10px 0 6px;
+    font-size: 11px;
+    font-weight: normal;
   }
 
   .score {
