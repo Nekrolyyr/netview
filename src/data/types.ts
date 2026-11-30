@@ -1,5 +1,7 @@
 /** Data of a `.netview` bundle as the viewer uses it (see the analyzer's viewer_export/bundle.py). */
 
+import type { LabelSource } from './naming';
+
 export const SCHEMA_VERSION = 1;
 
 export const FLAG = {
@@ -75,7 +77,12 @@ export const ARRAY_NAMES: (keyof Arrays)[] = [
 
 export interface CommunityInfo {
   id: number;
+  /** what the viewer shows: the LLM name, else words from the biographies, else "Community n" (naming.ts) */
   label: string;
+  /** where the label comes from */
+  labelSource: LabelSource;
+  /** name given by the analyzer's LLM (bundle column communities.name; null in older bundles) */
+  name: string | null;
   colour: string;
   isSource: boolean;
   size: number;

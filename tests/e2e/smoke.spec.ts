@@ -34,9 +34,15 @@ test('opens a bundle and drives views, search, time seeker and media filter', as
   await expect(page.getByTestId('details').getByText('Influencer', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // community panel from the overview list (the fixture has no biographies: communities are numbered)
+  // community panel from the overview list: the two largest communities carry the LLM's name, the
+  // others are numbered (the fixture has no biographies)
+  await page.getByTestId('details').getByRole('button', { name: /Synthetic Group A/ }).click();
+  await expect(page.getByTestId('details').getByRole('heading', { name: 'Synthetic Group A' })).toBeVisible();
+  await expect(page.getByText('named by the LLM')).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByTestId('details').getByRole('button', { name: /Community \d+/ }).first().click();
   await expect(page.getByText('Sentiment towards others')).toBeVisible();
+  await expect(page.getByText('named by the LLM')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   // time seeker: start = nothing active yet

@@ -9,7 +9,7 @@ viewer only loads the bundle and draws it. The design is in [../NETWORK_VIEWER_P
 
 ```bash
 # 1. in the har-analyzer checkout: communities once, then the bundle
-har-analyzer analyze communities --threshold 0.4
+har-analyzer analyze communities --threshold 0.4 --name   # --name: the local LLM names the communities
 har-analyzer export --format viewer          # -> data/export/viewer/network.netview
 
 # 2. here (Node.js 20+)
@@ -64,7 +64,7 @@ the bundle. To require a login, enable the basic-auth labels in `docker-compose.
 | **Media** | lists the posts with a source account among their authors, sorted by reach; each bar shows direct and one-hop reach against the largest. Click the thumbnail (▶ / ⤢) to view the post: images, videos (full height) with sound, carousels (`←/→`), all authors, caption and counts; `Esc` closes. Click a post to filter by its reach (interacted = direct, their neighbours = one hop); `Ctrl`-click adds, `Shift`-click selects a range. The time seeker then shows when the reach grew. |
 | **Settings** (⚙) | node size, cloud and link intensity, number of node labels, community labels, level of detail, link types, auto-rotate. Defaults: nodes 0.5×, clouds 2×, links 0.1×, no node labels. |
 
-Community names come from the words the members' biographies share (at least two members must share a word; other communities are numbered). Co-authors are listed when the bundle has a `media_authors` table (`media_pk`, `user_idx`); without it only the owner is known.
+Community names come from the analyzer's LLM (`har-analyzer analyze name-communities`, written to the bundle as `communities.name`); the community panel says "named by the LLM". Bundles without these names fall back to the words the members' biographies share (at least two members must share a word; other communities are numbered). Co-authors are listed when the bundle has a `media_authors` table (`media_pk`, `user_idx`); without it only the owner is known.
 
 Colours: a node is filled with its community's colour (white: in no community); source (whitelist)
 accounts wear a red ring, influencers a pink one. The six largest communities (with absorbed accounts)

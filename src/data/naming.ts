@@ -1,5 +1,7 @@
 /**
- * Names for the communities from the biographies of their members (pure, unit tested).
+ * Names for the communities (pure, unit tested). The name the analyzer's LLM gave a community
+ * (``communities.name`` in the bundle) comes first; without one the community is named after the
+ * biographies of its members, and failing that it gets a plain number (``communityLabel``).
  *
  * A word names a community when several of its members use it and few other communities do (its document
  * frequency is weighted by how rare it is across all biographies). Communities with fewer than
@@ -61,4 +63,18 @@ export function communityNames(members: Member[], count: number, { minBios = 2, 
 
 function capitalise(word: string): string {
   return word.charAt(0).toLocaleUpperCase() + word.slice(1);
+}
+
+export type LabelSource = 'llm' | 'bios' | 'number' | 'source';
+
+/** The label a community shows: the LLM name, else the biography words, else ``Community n``. */
+export function communityLabel(
+  c: { id: number; isSource: boolean; label: string; name: string | null },
+  fromBios: string | null | undefined,
+): { label: string; labelSource: LabelSource } {
+  if (c.isSource) return { label: c.label, labelSource: 'source' };
+  const name = c.name?.trim();
+  if (name) return { label: name, labelSource: 'llm' };
+  if (fromBios) return { label: fromBios, labelSource: 'bios' };
+  return { label: `Community ${c.id + 1}`, labelSource: 'number' };
 }

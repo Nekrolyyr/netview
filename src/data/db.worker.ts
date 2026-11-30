@@ -13,7 +13,7 @@ import initSqlJs, { type Database, type SqlValue } from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 
 import { decodeArray, decodeMeta, mergeReach, parseJsonList, type DType } from './decode';
-import { communityNames } from './naming';
+import { communityLabel, communityNames } from './naming';
 import {
   ARRAY_NAMES, SCHEMA_VERSION, type Arrays, type BundleData, type CommunityInfo, type MediaFile, type MediaInfo,
   type ReachResult,
@@ -80,6 +80,8 @@ async function open(buffer: ArrayBuffer): Promise<{ data: BundleData; transfer: 
   const communities: CommunityInfo[] = rows('SELECT * FROM communities ORDER BY id').map((r) => ({
     id: Number(r.id),
     label: String(r.label ?? ''),
+    labelSource: 'number',
+    name: r.name == null ? null : String(r.name),
     colour: String(r.colour),
     isSource: Boolean(r.is_source),
     size: Number(r.size),
@@ -93,11 +95,11 @@ async function open(buffer: ArrayBuffer): Promise<{ data: BundleData; transfer: 
     topUsers: parseJsonList(r.top_users),
     topFeatures: parseJsonList(r.top_features),
   }));
-  // a community is named after the words its members use in their biographies (plain number if too few)
-  const names = communityNames(rows(
+  // the LLM's name from the bundle, else the words its members use in their biographies, else a plain number
+  const fromBios = communityNames(rows(
     "SELECT idx, biography FROM nodes WHERE biography IS NOT NULL AND biography <> ''",
   ).map((r) => ({ community: arrays.community[Number(r.idx)], bio: String(r.biography) })), communities.length);
-  for (const c of communities) if (!c.isSource) c.label = names[c.id] ?? `Community ${c.id + 1}`;
+  for (const c of communities) Object.assign(c, communityLabel(c, fromBios[c.id]));
   const sentiment = rows('SELECT src, dst, mean, n, std FROM community_sentiment').map((r) => ({
     src: Number(r.src), dst: Number(r.dst), mean: Number(r.mean), n: Number(r.n), std: Number(r.std),
   }));

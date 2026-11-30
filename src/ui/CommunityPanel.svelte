@@ -25,7 +25,9 @@
   <span class="dot big" style="background: {c.colour}"></span>
   <div class="who">
     <h2>{c.label}</h2>
-    <div class="muted">{c.isSource ? 'Whitelist accounts without another community' : `Community ${c.id + 1}`}</div>
+    <div class="muted">{c.isSource ? 'Whitelist accounts without another community' : `Community ${c.id + 1}`}
+      {#if c.labelSource === 'llm'}<span class="faint" title="Named by the language model of the analyzer from the profiles of its best connected members"> · named by the LLM</span>
+      {:else if c.labelSource === 'bios'}<span class="faint" title="Words that several members use in their biographies"> · named from biographies</span>{/if}</div>
   </div>
   <button class="btn ghost small" title="Fly to" onclick={() => cameraRequest.set({ kind: 'community', community })}>◎</button>
   <button class="btn ghost small" title="Close" onclick={() => selectCommunity(null)}>✕</button>

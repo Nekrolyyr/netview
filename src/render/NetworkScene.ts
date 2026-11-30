@@ -773,7 +773,8 @@ export class NetworkScene {
       const p = at && this.toScreen(at[0], at[1], at[2]);
       if (!p) continue;
       const font = Math.round(11 + 5 * Math.sqrt(c.sizeWithAbsorbed / maxSize));
-      const text = c.label.length > 28 ? `${c.label.slice(0, 27)}…` : c.label;
+      // 40: the longest name the analyzer's LLM gives ([communities.naming] max_name_chars)
+      const text = c.label.length > 40 ? `${c.label.slice(0, 39)}…` : c.label;
       const count = compact(c.sizeWithAbsorbed);
       ctx.font = `600 ${font}px Inter, "Segoe UI", system-ui, sans-serif`;
       const width = ctx.measureText(text).width + 14;

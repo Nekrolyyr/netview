@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { bioWords, communityNames } from '../../src/data/naming';
+import { bioWords, communityLabel, communityNames } from '../../src/data/naming';
 
 describe('community names from biographies', () => {
   it('drops links, handles and stop words', () => {
@@ -26,5 +26,26 @@ describe('community names from biographies', () => {
   it('gives no name to communities without biographies and ignores unclustered members', () => {
     expect(communityNames([{ community: 0, bio: 'hello world' }], 2)).toEqual([null, null]);
     expect(communityNames([{ community: 65535, bio: 'nurse nurse' }, { community: 65535, bio: 'nurse' }], 1)).toEqual([null]);
+  });
+});
+
+describe('community label', () => {
+  const plain = { id: 4, isSource: false, label: 'a, b, c', name: null };
+
+  it('prefers the name the LLM gave the community', () => {
+    expect(communityLabel({ ...plain, name: 'Italian Labour Activists' }, 'Journalist')).toEqual({
+      label: 'Italian Labour Activists', labelSource: 'llm',
+    });
+  });
+
+  it('falls back to the biography words, then to a number', () => {
+    expect(communityLabel(plain, 'Journalist · Gaza')).toEqual({ label: 'Journalist · Gaza', labelSource: 'bios' });
+    expect(communityLabel({ ...plain, name: '  ' }, null)).toEqual({ label: 'Community 5', labelSource: 'number' });
+  });
+
+  it('keeps the label of the source community', () => {
+    expect(communityLabel({ ...plain, isSource: true, label: 'Source accounts', name: 'X' }, 'Y')).toEqual({
+      label: 'Source accounts', labelSource: 'source',
+    });
   });
 });

@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import tempfile
 from pathlib import Path
 
-from har_analyzer.analysis import communities, store
+from har_analyzer.analysis import communities, community_names, store
 from har_analyzer.config import Paths
 from har_analyzer.restructure.pipeline import load_schema
 from har_analyzer.viewer_export.pipeline import ViewerOptions, run
@@ -93,6 +93,8 @@ def build(root: Path) -> Paths:
     conn.close()
 
     communities.run(paths)
+    # the LLM names the two largest communities; the others stay without a name (numbered in the viewer)
+    community_names.run(paths, client=_Names("They follow the A hubs.\nName: Synthetic Group A", "Name: Synthetic Group B"))
     with store.opened(paths) as a:
         run_id = store.start_run(a, "comments", {})
         a.execute("INSERT INTO prompts VALUES ('synthetic', 'sentiment', 'synthetic', '{}', '2026-10-24', '2026-10-24')")
@@ -100,6 +102,19 @@ def build(root: Path) -> Paths:
                       [(c, round(s, 2), run_id) for c, s in ratings])
         store.finish_run(a, run_id, {})
     return paths
+
+
+class _Names:
+    """Stands in for llama-server: the given answers, then empty ones (no name)."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+
+    def health(self):
+        pass
+
+    def complete(self, prompt):
+        return self.answers.pop(0) if self.answers else ""
 
 
 def _media_files(paths: Paths) -> None:
